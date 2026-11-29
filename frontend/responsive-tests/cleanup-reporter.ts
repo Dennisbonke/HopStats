@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type {
   FullResult,
   Reporter,
@@ -8,7 +9,21 @@ import type { CleanupTiming } from "./api-fixtures";
 
 // Cumulative worker time is not suite wall time: projects/tests run concurrently.
 // "Other" includes test bodies, fixture setup, screenshots and other hooks.
+type Duration = { tests: number; totalMs: number };
+type SlowTest = {
+  file: string;
+  browser: string;
+  title: string;
+  line: number;
+  totalMs: number;
+};
+
 export default class CleanupReporter implements Reporter {
+  private specifications = new Map<
+    string,
+    Duration & { browsers: Map<string, Duration> }
+  >();
+  private slowest: SlowTest[] = [];
   private projects = new Map<
     string,
     CleanupTiming & { tests: number; totalMs: number }
@@ -16,6 +31,31 @@ export default class CleanupReporter implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult) {
     const name = test.parent.project()!.name;
+    const file = basename(test.location.file);
+    const specification = this.specifications.get(file) ?? {
+      tests: 0,
+      totalMs: 0,
+      browsers: new Map<string, Duration>(),
+    };
+    specification.tests++;
+    specification.totalMs += result.duration;
+    const browser = specification.browsers.get(name) ?? {
+      tests: 0,
+      totalMs: 0,
+    };
+    browser.tests++;
+    browser.totalMs += result.duration;
+    specification.browsers.set(name, browser);
+    this.specifications.set(file, specification);
+    this.slowest.push({
+      file,
+      browser: name,
+      title: test.title,
+      line: test.location.line,
+      totalMs: result.duration,
+    });
+    this.slowest.sort((a, b) => b.totalMs - a.totalMs);
+    this.slowest.length = Math.min(20, this.slowest.length);
     const summary = this.projects.get(name) ?? {
       tests: 0,
       totalMs: 0,
@@ -45,6 +85,25 @@ export default class CleanupReporter implements Reporter {
       "[responsive-timing] " +
         JSON.stringify({
           suite_wall_s: seconds(result.duration),
+          // These durations are cumulative worker time, including hooks/cleanup.
+          // They overlap across workers and cannot be summed into suite wall time.
+          specifications: [...this.specifications]
+            .sort((a, b) => b[1].totalMs - a[1].totalMs)
+            .map(([file, s]) => ({
+              file,
+              tests: s.tests,
+              worker_s: seconds(s.totalMs),
+              browsers: Object.fromEntries(
+                [...s.browsers].map(([name, b]) => [
+                  name,
+                  { tests: b.tests, worker_s: seconds(b.totalMs) },
+                ]),
+              ),
+            })),
+          slowest_tests: this.slowest.map(({ totalMs, ...test }) => ({
+            ...test,
+            worker_s: seconds(totalMs),
+          })),
           browsers: Object.fromEntries(
             [...this.projects].map(([name, s]) => [
               name,
