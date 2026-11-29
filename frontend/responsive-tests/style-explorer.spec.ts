@@ -202,6 +202,12 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
             });
     await cross.click();
     await expect(page).toHaveURL(new RegExp(`/explore/${destination}/`));
+    // A URL commit can precede the lazy detail module and its fetch effects.
+    // Reloading in that gap cancels old-document requests before Firefox emits
+    // its navigation request, so the strict observer has no cancellation context.
+    await expect(
+      page.getByRole("heading", { name: destinationName, exact: true }),
+    ).toBeVisible();
     await page.reload();
     await expect(
       page.getByRole("heading", { name: destinationName, exact: true }),
