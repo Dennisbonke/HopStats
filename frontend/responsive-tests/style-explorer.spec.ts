@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { beer } from "./landscape-beer-fixtures";
-import { style, stubStyles, test } from "./style-fixtures";
+import { brewery, style, stubStyles, test } from "./style-fixtures";
 async function noOverflow(page: Page) {
   expect(
     await page.evaluate(
@@ -96,6 +96,8 @@ for (const viewport of [
       name: "Personal check-in rating distribution",
     });
     const plot = chart.locator('[data-chart-bucket="9"]');
+    // Move the native pointer off the chart before synthetic touch input.
+    await page.mouse.move(0, 0);
     await plot.scrollIntoViewIfNeeded();
     if (mobile) {
       await plot.evaluate(async (region) => {
@@ -166,8 +168,26 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
     await expect(first).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 180));
     const saved = await page.evaluate(() => window.scrollY);
+    const originId =
+      origin === "beers"
+        ? beer.id
+        : origin === "styles"
+          ? style.id
+          : brewery.id;
+    const originName =
+      origin === "beers"
+        ? beer.name
+        : origin === "styles"
+          ? style.name
+          : brewery.name;
+    const destinationName =
+      destination === "styles" ? style.name : brewery.name;
+    const originDetail = new RegExp(`/explore/${origin}/${originId}(?:\\?|$)`);
     await first.click();
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(page).toHaveURL(originDetail);
+    await expect(
+      page.getByRole("heading", { name: originName, exact: true }),
+    ).toBeVisible();
     const cross =
       origin === "styles"
         ? page.getByRole("link", {
@@ -183,15 +203,24 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
     await cross.click();
     await expect(page).toHaveURL(new RegExp(`/explore/${destination}/`));
     await page.reload();
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: destinationName, exact: true }),
+    ).toBeVisible();
     await page.locator(".beer-detail-back").first().click();
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(page).toHaveURL(originDetail);
+    await expect(
+      page.getByRole("heading", { name: originName, exact: true }),
+    ).toBeVisible();
     await page.locator(".beer-detail-back").first().click();
     await expect(page).toHaveURL(url);
     await expect
       .poll(() => page.evaluate(() => window.scrollY))
       .toBeCloseTo(saved, 0);
     await page.goBack();
+    await expect(page).toHaveURL(originDetail);
+    await expect(
+      page.getByRole("heading", { name: originName, exact: true }),
+    ).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(url);
     // A catalogue shortcut creates a fresh SPA history entry; same-URL goto is a reload.

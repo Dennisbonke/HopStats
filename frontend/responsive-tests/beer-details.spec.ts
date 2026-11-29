@@ -247,44 +247,40 @@ test("beer catalogue links open details in a new tab", async ({
 });
 
 test("beer chart supports real touchscreen taps and viewport-safe tooltips", async ({
-  browser,
+  apiContext,
   browserName,
 }) => {
   test.skip(
     browserName === "firefox",
     "Playwright Firefox has no hasTouch context; pointer and keyboard coverage runs separately.",
   );
-  const context = await browser.newContext({
+  const context = await apiContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     colorScheme: "dark",
   });
   const page = await context.newPage();
-  try {
-    await stub(page, "coincident");
-    await page.goto("/explore/beers/1");
-    const chart = page.locator(".beer-rating-chart");
-    await chart.scrollIntoViewIfNeeded();
-    const region = page.locator("[data-chart-bucket='0']");
-    await expect(region).toHaveCount(1);
-    const box = (await region.boundingBox())!;
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(page.locator(".analytics-tooltip")).toContainText("0.00");
-    await expect(page.locator(".analytics-tooltip li")).toHaveText([
-      "0.00",
-      "3.50",
-      "4.00",
-      "5.00",
-    ]);
-    const tooltip = (await page.locator(".analytics-tooltip").boundingBox())!;
-    expect(tooltip.x).toBeGreaterThanOrEqual(0);
-    expect(tooltip.x + tooltip.width).toBeLessThanOrEqual(390);
-    await page.touchscreen.tap(5, 5);
-    await expect(page.locator(".analytics-tooltip")).toHaveCount(0);
-    await noOverflow(page);
-  } finally {
-    await context.close();
-  }
+  await stub(page, "coincident");
+  await page.goto("/explore/beers/1");
+  const chart = page.locator(".beer-rating-chart");
+  await chart.scrollIntoViewIfNeeded();
+  const region = page.locator("[data-chart-bucket='0']");
+  await expect(region).toHaveCount(1);
+  const box = (await region.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator(".analytics-tooltip")).toContainText("0.00");
+  await expect(page.locator(".analytics-tooltip li")).toHaveText([
+    "0.00",
+    "3.50",
+    "4.00",
+    "5.00",
+  ]);
+  const tooltip = (await page.locator(".analytics-tooltip").boundingBox())!;
+  expect(tooltip.x).toBeGreaterThanOrEqual(0);
+  expect(tooltip.x + tooltip.width).toBeLessThanOrEqual(390);
+  await page.touchscreen.tap(5, 5);
+  await expect(page.locator(".analytics-tooltip")).toHaveCount(0);
+  await noOverflow(page);
 });
 
 for (const width of [700, 701, 1100, 1101]) {
