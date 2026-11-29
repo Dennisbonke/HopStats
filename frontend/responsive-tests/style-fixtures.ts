@@ -20,7 +20,12 @@ export const test = base.extend<{
   apiErrors: string[];
   expectedApiFailure: (request: Request, reason: string) => boolean;
 }>({
-  expectedApiFailure: [() => false, { option: true }],
+  expectedApiFailure: [
+    async ({}, use) => {
+      await use(() => false);
+    },
+    { option: true },
+  ],
   apiErrors: async ({ page, expectedApiFailure }, use) => {
     const observer = observeApiFailures(page, expectedApiFailure);
     try {

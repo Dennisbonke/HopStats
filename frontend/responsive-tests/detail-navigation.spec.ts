@@ -1,6 +1,18 @@
 import { expect } from "@playwright/test";
 import { brewery, style, styledBeer, stubStyles, test } from "./style-fixtures";
 
+// This fixture contract needs neither a browser nor a development server.
+test("API failure expectation defaults to reporting every failure", async ({
+  expectedApiFailure,
+}) => {
+  const request = {
+    method: () => "GET",
+    url: () => "http://localhost/api/v1/explore/styles",
+  } as import("@playwright/test").Request;
+  expect(expectedApiFailure(request, "net::ERR_CONNECTION_RESET")).toBe(false);
+  expect(expectedApiFailure(request, "HTTP 503")).toBe(false);
+});
+
 for (const viewport of [
   { width: 1440, height: 900, theme: "light" },
   { width: 390, height: 844, theme: "dark" },
