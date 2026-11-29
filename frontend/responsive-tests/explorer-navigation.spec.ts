@@ -1107,155 +1107,151 @@ test("Explorer review fixes: both sliders separate coincident handles with real 
 });
 
 test("Explorer review fixes: touch-capable slider gestures", async ({
-  browser,
+  apiContext,
   browserName,
 }) => {
   test.skip(
     browserName === "firefox",
     "Playwright Firefox does not support hasTouch contexts",
   );
-  const context = await browser.newContext({
+  const context = await apiContext({
     hasTouch: true,
     isMobile: true,
     viewport: { width: 390, height: 844 },
   });
-  try {
-    const page = await context.newPage();
-    await stubExplorer(page);
-    await page.goto(
-      "/explore/beers?rating_min=2&rating_max=2&abv_min=20&abv_max=20",
-    );
-    await page.getByRole("button", { name: "Filters (2)" }).tap();
-    const sheet = page.getByRole("dialog");
-    const inputEvents: string[] = [];
-    page.on("console", (message) => {
-      if (message.text().startsWith("explorer-touch"))
-        inputEvents.push(message.text());
-    });
-    await page.evaluate(() => {
-      for (const type of [
-        "pointerdown",
-        "pointerup",
-        "pointercancel",
-        "touchstart",
-        "touchend",
-        "click",
-        "mousedown",
-        "mouseup",
-        "focusin",
-        "focusout",
-        "lostpointercapture",
-      ])
-        document.addEventListener(
-          type,
-          (event) =>
-            console.debug(
-              "explorer-touch",
-              JSON.stringify({
-                type,
-                target: (event.target as HTMLElement).outerHTML.slice(0, 200),
-                pointerId: (event as PointerEvent).pointerId,
-                pointerType: (event as PointerEvent).pointerType,
-                prevented: event.defaultPrevented,
-              }),
-            ),
-          true,
-        );
-    });
-    // Verify native touch dismissal before and after the drag sequence.
-    await sheet.getByRole("button", { name: "Cancel" }).tap();
-    await expect(sheet).toHaveCount(0);
-    await page.getByRole("button", { name: "Filters (2)" }).tap();
-    // Reuse one CDP session and explicit contact IDs for the native gesture
-    // sequence, as in the existing chart swipe regressions.
-    const cdp =
-      browserName === "chromium" ? await context.newCDPSession(page) : null;
-    for (const [label, max] of [
-      ["ABV", 67.5],
-      ["My rating", 5],
-    ] as const) {
-      const slider = sheet.getByRole("slider", {
-        name: `${label} maximum slider`,
-      });
-      await slider.scrollIntoViewIfNeeded();
-      const box = (await slider.boundingBox())!;
-      if (cdp) {
-        for (const direction of [-1, 1]) {
-          const handle = sheet.getByRole("slider", {
-            name: `${label} ${direction < 0 ? "minimum" : "maximum"} slider`,
-          });
-          const start =
-            box.x +
-            12 +
-            (Number(await handle.inputValue()) / max) * (box.width - 24);
-          const y = box.y + box.height / 2;
-          await cdp.send("Input.dispatchTouchEvent", {
-            type: "touchStart",
-            touchPoints: [{ id: 1, x: start, y }],
-          });
-          // Pace native moves like a finger drag rather than a one-frame fling.
-          for (const fraction of [0.25, 0.5, 0.75, 1]) {
-            await cdp.send("Input.dispatchTouchEvent", {
-              type: "touchMove",
-              touchPoints: [
-                {
-                  id: 1,
-                  x: start + direction * (box.width - 24) * 0.15 * fraction,
-                  y,
-                },
-              ],
-            });
-            await page.waitForTimeout(50);
-          }
-          await cdp.send("Input.dispatchTouchEvent", {
-            type: "touchEnd",
-            touchPoints: [],
-          });
-        }
-      } else {
-        // WebKit exposes real touchscreen taps, but no touch-drag automation API.
-        // Separate using keyboard, then touch the track to move each handle.
-        const lower = sheet.getByRole("slider", {
-          name: `${label} minimum slider`,
-        });
-        await lower.focus();
-        await lower.press("Home");
-        await slider.focus();
-        await slider.press("End");
-        await page.touchscreen.tap(
-          box.x + 12 + (box.width - 24) * 0.15,
-          box.y + box.height / 2,
-        );
-        await page.touchscreen.tap(
-          box.x + 12 + (box.width - 24) * 0.85,
-          box.y + box.height / 2,
-        );
-      }
-      const lo = Number(
-        await sheet
-          .getByRole("slider", { name: `${label} minimum slider` })
-          .inputValue(),
+  const page = await context.newPage();
+  await stubExplorer(page);
+  await page.goto(
+    "/explore/beers?rating_min=2&rating_max=2&abv_min=20&abv_max=20",
+  );
+  await page.getByRole("button", { name: "Filters (2)" }).tap();
+  const sheet = page.getByRole("dialog");
+  const inputEvents: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().startsWith("explorer-touch"))
+      inputEvents.push(message.text());
+  });
+  await page.evaluate(() => {
+    for (const type of [
+      "pointerdown",
+      "pointerup",
+      "pointercancel",
+      "touchstart",
+      "touchend",
+      "click",
+      "mousedown",
+      "mouseup",
+      "focusin",
+      "focusout",
+      "lostpointercapture",
+    ])
+      document.addEventListener(
+        type,
+        (event) =>
+          console.debug(
+            "explorer-touch",
+            JSON.stringify({
+              type,
+              target: (event.target as HTMLElement).outerHTML.slice(0, 200),
+              pointerId: (event as PointerEvent).pointerId,
+              pointerType: (event as PointerEvent).pointerType,
+              prevented: event.defaultPrevented,
+            }),
+          ),
+        true,
       );
-      const hi = Number(await slider.inputValue());
-      expect(hi).toBeGreaterThan(lo);
+  });
+  // Verify native touch dismissal before and after the drag sequence.
+  await sheet.getByRole("button", { name: "Cancel" }).tap();
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole("button", { name: "Filters (2)" }).tap();
+  // Reuse one CDP session and explicit contact IDs for the native gesture
+  // sequence, as in the existing chart swipe regressions.
+  const cdp =
+    browserName === "chromium" ? await context.newCDPSession(page) : null;
+  for (const [label, max] of [
+    ["ABV", 67.5],
+    ["My rating", 5],
+  ] as const) {
+    const slider = sheet.getByRole("slider", {
+      name: `${label} maximum slider`,
+    });
+    await slider.scrollIntoViewIfNeeded();
+    const box = (await slider.boundingBox())!;
+    if (cdp) {
+      for (const direction of [-1, 1]) {
+        const handle = sheet.getByRole("slider", {
+          name: `${label} ${direction < 0 ? "minimum" : "maximum"} slider`,
+        });
+        const start =
+          box.x +
+          12 +
+          (Number(await handle.inputValue()) / max) * (box.width - 24);
+        const y = box.y + box.height / 2;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ id: 1, x: start, y }],
+        });
+        // Pace native moves like a finger drag rather than a one-frame fling.
+        for (const fraction of [0.25, 0.5, 0.75, 1]) {
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [
+              {
+                id: 1,
+                x: start + direction * (box.width - 24) * 0.15 * fraction,
+                y,
+              },
+            ],
+          });
+          await page.waitForTimeout(50);
+        }
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+      }
+    } else {
+      // WebKit exposes real touchscreen taps, but no touch-drag automation API.
+      // Separate using keyboard, then touch the track to move each handle.
+      const lower = sheet.getByRole("slider", {
+        name: `${label} minimum slider`,
+      });
+      await lower.focus();
+      await lower.press("Home");
+      await slider.focus();
+      await slider.press("End");
+      await page.touchscreen.tap(
+        box.x + 12 + (box.width - 24) * 0.15,
+        box.y + box.height / 2,
+      );
+      await page.touchscreen.tap(
+        box.x + 12 + (box.width - 24) * 0.85,
+        box.y + box.height / 2,
+      );
     }
-    await expect(page).toHaveURL(
-      /rating_min=2&rating_max=2&abv_min=20&abv_max=20/,
+    const lo = Number(
+      await sheet
+        .getByRole("slider", { name: `${label} minimum slider` })
+        .inputValue(),
     );
-    // Native gesture recognition continues after CDP's touchEnd acknowledgement.
-    // Let it settle before a separate tap, while retaining real touchscreen input.
-    await page.waitForTimeout(500);
-    await sheet.getByRole("button", { name: "Cancel" }).tap();
-    try {
-      await expect(sheet).toHaveCount(0);
-    } catch (error) {
-      console.log(inputEvents.join("\n"));
-      throw error;
-    }
-    await cdp?.detach();
-  } finally {
-    await context.close();
+    const hi = Number(await slider.inputValue());
+    expect(hi).toBeGreaterThan(lo);
   }
+  await expect(page).toHaveURL(
+    /rating_min=2&rating_max=2&abv_min=20&abv_max=20/,
+  );
+  // Native gesture recognition continues after CDP's touchEnd acknowledgement.
+  // Let it settle before a separate tap, while retaining real touchscreen input.
+  await page.waitForTimeout(500);
+  await sheet.getByRole("button", { name: "Cancel" }).tap();
+  try {
+    await expect(sheet).toHaveCount(0);
+  } catch (error) {
+    console.log(inputEvents.join("\n"));
+    throw error;
+  }
+  await cdp?.detach();
 });
 
 for (const width of [390, 1280]) {
