@@ -1,5 +1,6 @@
+import { test } from "./api-fixtures";
 import { beer, stubBeer as stub } from "./landscape-beer-fixtures";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 async function readyPhotos(page: Page) {
   const photo = page.locator(".beer-checkin-photo");

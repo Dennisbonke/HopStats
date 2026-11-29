@@ -1,5 +1,6 @@
+import { test } from "./api-fixtures";
 import { stubPages } from "./landscape-fixtures";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const viewports = [
   [320, 568],

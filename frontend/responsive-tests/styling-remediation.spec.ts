@@ -1,5 +1,6 @@
+import { test } from "./api-fixtures";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const longBeerName =
   "Imperial Double Dry Hopped Pale Ale with a Remarkably Long Seasonal Release Name That Should Wrap on Narrow Screens";

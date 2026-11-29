@@ -1,5 +1,6 @@
+import { test } from "./api-fixtures";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { beer, stubBeer } from "./landscape-beer-fixtures";
 const brewery = {
   ...beer.brewery,

@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { test } from "./api-fixtures";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 function luminance(color: string): number {
   const channels =
