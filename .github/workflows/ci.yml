@@ -45,6 +45,8 @@ jobs:
             cache-dependency-path: frontend/package-lock.json,
           }
       - run: npm ci
+      - name: Build responsive frontend once
+        run: npm run build
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:responsive
       - uses: actions/upload-artifact@v7

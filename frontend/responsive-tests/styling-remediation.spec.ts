@@ -967,6 +967,12 @@ async function expectReadable(text: Locator, label: string) {
 async function expectNoDocumentOverflow(page: Page) {
   const measurement = await page.evaluate(() => {
     const viewportWidth = document.documentElement.clientWidth;
+    const documentWidth = document.documentElement.scrollWidth;
+    const overflow = documentWidth - viewportWidth;
+    // Successful checks need only document width. Keep the full DOM/style scan
+    // for failures so chart-heavy pages do not pay for unused diagnostics.
+    if (overflow <= 1)
+      return { overflow, viewportWidth, documentWidth, offenders: [] };
     const offenders = Array.from(
       document.body.querySelectorAll<HTMLElement>("*"),
     )
@@ -992,9 +998,9 @@ async function expectNoDocumentOverflow(page: Page) {
       })
       .slice(0, 8);
     return {
-      overflow: document.documentElement.scrollWidth - viewportWidth,
+      overflow,
       viewportWidth,
-      documentWidth: document.documentElement.scrollWidth,
+      documentWidth,
       offenders,
     };
   });
@@ -1947,9 +1953,9 @@ test("Dashboard and shell themes stay readable and responsive", async ({
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    await page.goto("/");
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/");
       await expect(
         page.getByRole("heading", { name: "Your beer journey" }),
       ).toBeVisible();
@@ -2073,8 +2079,10 @@ test("Dashboard and shell themes stay readable and responsive", async ({
       } else {
         await expect(page.getByRole("link", { name: "Imports" })).toBeVisible();
       }
-
-      await page.goto("/analytics");
+    }
+    await page.goto("/analytics");
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
       await expect(page.getByText("Check-in Breakdown")).toBeVisible();
       await expectNoDocumentOverflow(page);
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
@@ -3040,12 +3048,12 @@ test("Inventory detail dialog is named, modal, focus managed, and scrollable", a
 }) => {
   await stubApplication(page);
 
+  await page.goto("/inventory");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 390, 768, 1280]) {
       const height = width === 1280 ? 800 : 844;
       await page.setViewportSize({ width, height });
-      await page.goto("/inventory");
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
       await expect(page.locator(".app")).toHaveCSS("color-scheme", colorScheme);
       await expect(page.locator(".inventory-page h2")).toHaveText("Inventory");
@@ -3129,7 +3137,6 @@ test("Inventory detail dialog is named, modal, focus managed, and scrollable", a
     }
 
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto("/inventory");
     const landscapeTrigger = page
       .locator(".inventory-table tbody .ui-button")
       .first();
@@ -3155,11 +3162,11 @@ test("Locations preserve hierarchy and wrap long names at every viewport", async
 }) => {
   await stubApplication(page);
 
+  await page.goto("/locations");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
-      await page.goto("/locations");
       await expect(
         page.getByRole("heading", { name: "Storage locations" }),
       ).toBeVisible();
@@ -3285,9 +3292,9 @@ test("Milestones keep semantic statuses, progress, forms, and long names readabl
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    await page.goto("/milestones");
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
-      await page.goto("/milestones");
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
       await expect(
         page.getByRole("heading", { name: "Milestones" }),
@@ -3386,11 +3393,11 @@ test("Styles catalogue inherits the document theme", async ({ page }) => {
   await page.route("**/api/v1/explore/style-bounds", (route) =>
     route.fulfill({ json: { abv_max: 0 } }),
   );
+  await page.goto("/explore/styles");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
-      await page.goto("/explore/styles");
       await expect(
         page.getByRole("link", { name: "Styles", exact: true }),
       ).toHaveAttribute("aria-current", "page");
