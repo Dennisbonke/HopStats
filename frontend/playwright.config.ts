@@ -5,6 +5,10 @@ export default defineConfig({
   timeout: 90_000,
   workers: process.env.CI ? 2 : 1,
   fullyParallel: !!process.env.CI,
+  reporter: [
+    [process.env.CI ? "dot" : "list"],
+    ["./responsive-tests/cleanup-reporter.ts"],
+  ],
   use: {
     baseURL: "http://127.0.0.1:5173",
     screenshot: "only-on-failure",
