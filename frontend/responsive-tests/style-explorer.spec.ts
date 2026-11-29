@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { beer } from "./landscape-beer-fixtures";
-import { style, stubStyles } from "./style-fixtures";
+import { style, stubStyles, test } from "./style-fixtures";
 async function noOverflow(page: Page) {
   expect(
     await page.evaluate(
@@ -18,10 +18,11 @@ for (const viewport of [
 ] as const) {
   test(`Styles catalogue and detail ${viewport.width}x${viewport.height}`, async ({
     page,
+    apiErrors,
   }, testInfo) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: viewport.theme });
-    const unexpected = await stubStyles(page);
+    await stubStyles(page);
     await page.goto("/explore/styles");
     const mobile = viewport.width <= 700 || viewport.height < 500;
     await expect(
@@ -144,15 +145,16 @@ for (const viewport of [
       .getByRole("link", { name: "← Back to styles", exact: true })
       .click();
     await expect(page).toHaveURL(/min_breweries=0.*search=Imperial/);
-    expect(unexpected).toEqual([]);
+    expect(apiErrors).toEqual([]);
   });
 }
 
 test("cross-entity round trips preserve catalogue identity, scroll, back and forward", async ({
   page,
+  apiErrors,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const unexpected = await stubStyles(page);
+  await stubStyles(page);
   for (const [origin, destination] of [
     ["styles", "breweries"],
     ["beers", "styles"],
@@ -198,5 +200,5 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
     await expect(page.locator(".explorer-beer-link").first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   }
-  expect(unexpected).toEqual([]);
+  expect(apiErrors).toEqual([]);
 });

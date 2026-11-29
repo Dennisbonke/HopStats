@@ -5,9 +5,33 @@ import type {
   ExploreBrewery,
   BreweryDetail,
 } from "../src/api/explore";
-import { type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type Page,
+  type Request,
+} from "@playwright/test";
+import { observeApiFailures } from "./api-failures";
+
 import { beer, stubBeer } from "./landscape-beer-fixtures";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
+
+export const test = base.extend<{
+  apiErrors: string[];
+  expectedApiFailure: (request: Request, reason: string) => boolean;
+}>({
+  expectedApiFailure: [() => false, { option: true }],
+  apiErrors: async ({ page, expectedApiFailure }, use) => {
+    const observer = observeApiFailures(page, expectedApiFailure);
+    try {
+      await use(observer.errors);
+      expect(observer.errors).toEqual([]);
+    } finally {
+      // Detach before Playwright tears down the page and cancels pending requests.
+      observer.dispose();
+    }
+  },
+});
 export const style = {
   ...beer.style,
   name: "IPA - Imperial / Double New England / Hazy With An ExtraordinarilyLongUnbrokenImportedStyleName",
@@ -74,11 +98,6 @@ export const breweryDetail = {
 } satisfies BreweryDetail;
 // Bounded, schema-complete mocks; search and pagination match the API contract.
 export async function stubStyles(page: Page) {
-  const unexpected: string[] = [];
-  page.on("response", (response) => {
-    if (response.url().includes("/api/v1/") && response.status() >= 400)
-      unexpected.push(`${response.status()} ${response.url()}`);
-  });
   await stubBeer(page);
   await stubExplorerOptions(page, {
     breweries: [beer.brewery],
@@ -160,5 +179,4 @@ export async function stubStyles(page: Page) {
       });
     },
   );
-  return unexpected;
 }
