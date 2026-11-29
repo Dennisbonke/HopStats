@@ -713,6 +713,7 @@ async function stubApplication(
           errors: [],
         },
       ],
+      "/api/v1/explore/filter-bounds": { abv_max: 67.5 },
       "/api/v1/explore/beers": {
         items: [
           {

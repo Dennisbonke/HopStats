@@ -113,8 +113,8 @@
     display: block;
     margin: 0;
   }
-  .app .beer-detail-back {
-    margin-bottom: 0.25rem;
+  .app .explorer-detail-navigation {
+    margin-bottom: 0.5rem;
   }
   .app .beer-profile,
   .app .beer-personal-stats {

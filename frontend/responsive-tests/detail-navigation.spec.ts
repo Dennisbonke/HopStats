@@ -71,7 +71,14 @@ for (const viewport of [
               touchTargets: [primary, secondary].every(
                 (box) => box.height >= 44 - 1,
               ),
-              profileGap: profile.top - container.bottom >= 16 - 1,
+              profileGap:
+                profile.top - container.bottom >=
+                (matchMedia(
+                  "(max-width: 960px) and (orientation: landscape) and (max-height: 500px)",
+                ).matches
+                  ? 8
+                  : 16) -
+                  1,
               overflow:
                 document.documentElement.scrollWidth -
                   document.documentElement.clientWidth <=
