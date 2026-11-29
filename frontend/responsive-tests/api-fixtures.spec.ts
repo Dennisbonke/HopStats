@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { test } from "./api-fixtures";
+import { test, unloadApiPages } from "./api-fixtures";
 import { guardUnmockedApi, observeApiFailures } from "./api-failures";
 import { stubBeer } from "./landscape-beer-fixtures";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
@@ -48,9 +48,20 @@ test("API mocks cover secondary pages, explicit contexts and navigation cancella
     ),
   ).toBe(true);
   await secondary.goto("/explore/beers?search=next");
-  // Finish with the real debounced brewery control freshly mounted. Fixture
-  // teardown must close both pages before context closing disables dispatch.
+  // Unload with the real debounced brewery control freshly mounted. Both pages
+  // must lose their application documents while routing still works, before
+  // either page or context closure disables dispatch.
   await secondary.getByRole("button", { name: /^Filters/ }).click();
+  await unloadApiPages(context);
+  for (const current of [page, secondary]) {
+    expect(current.isClosed()).toBe(false);
+    expect(current.url()).toBe("about:blank");
+  }
+  // Explicit routes must still dispatch after unload, with the same precedence.
+  await secondary.goto("/explore/beers");
+  expect(
+    await secondary.evaluate(async (path) => (await fetch(path)).json(), path),
+  ).toEqual({ items: [], has_more: false });
 });
 
 test("unmocked API diagnostics retain strict targeted transport detection", async ({

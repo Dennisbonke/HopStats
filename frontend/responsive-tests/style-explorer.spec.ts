@@ -202,6 +202,7 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
             });
     await cross.click();
     await expect(page).toHaveURL(new RegExp(`/explore/${destination}/`));
+    // Wait for the loaded detail before reload cancels old-document effects.
     await expect(detailHeading(destination)).toBeVisible();
     await page.reload();
     await expect(detailHeading(destination)).toBeVisible();
