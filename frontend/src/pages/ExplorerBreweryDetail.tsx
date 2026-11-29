@@ -37,22 +37,27 @@ export default function ExplorerBreweryDetail() {
   }, [breweryId]);
   return (
     <section className="beer-detail" aria-label="Brewery details">
-      <Link
-        className="beer-detail-back"
-        to={returnTo}
-        state={detailBackState(location.state)}
+      <nav
+        className="explorer-detail-navigation"
+        aria-label="Detail navigation"
       >
-        {returnTo.startsWith("/explore/styles/")
-          ? "← Back to style"
-          : returnTo.startsWith("/explore/beers/")
-            ? "← Back to beer"
-            : "← Back to breweries"}
-      </Link>
-      {isExplorerDetail(returnTo) && (
-        <Link className="beer-detail-back" to="/explore/breweries">
-          Brewery catalogue
+        <Link
+          className="beer-detail-back"
+          to={returnTo}
+          state={detailBackState(location.state)}
+        >
+          {returnTo.startsWith("/explore/styles/")
+            ? "← Back to style"
+            : returnTo.startsWith("/explore/beers/")
+              ? "← Back to beer"
+              : "← Back to breweries"}
         </Link>
-      )}
+        {isExplorerDetail(returnTo) && (
+          <Link className="beer-detail-catalogue" to="/explore/breweries">
+            Brewery catalogue
+          </Link>
+        )}
+      </nav>
       {error ? (
         <div className="explorer-state error-state" role="alert">
           <p>

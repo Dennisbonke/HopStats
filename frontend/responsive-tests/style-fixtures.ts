@@ -5,9 +5,39 @@ import type {
   ExploreBrewery,
   BreweryDetail,
 } from "../src/api/explore";
-import { type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type Page,
+  type Request,
+  type Route,
+} from "@playwright/test";
+import { observeApiFailures } from "./api-failures";
+
 import { beer, stubBeer } from "./landscape-beer-fixtures";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
+
+export const test = base.extend<{
+  apiErrors: string[];
+  expectedApiFailure: (request: Request, reason: string) => boolean;
+}>({
+  expectedApiFailure: [
+    async ({}, use) => {
+      await use(() => false);
+    },
+    { option: true },
+  ],
+  apiErrors: async ({ page, expectedApiFailure }, use) => {
+    const observer = observeApiFailures(page, expectedApiFailure);
+    try {
+      await use(observer.errors);
+      expect(observer.errors).toEqual([]);
+    } finally {
+      // Detach before Playwright tears down the page and cancels pending requests.
+      observer.dispose();
+    }
+  },
+});
 export const style = {
   ...beer.style,
   name: "IPA - Imperial / Double New England / Hazy With An ExtraordinarilyLongUnbrokenImportedStyleName",
@@ -74,11 +104,14 @@ export const breweryDetail = {
 } satisfies BreweryDetail;
 // Bounded, schema-complete mocks; search and pagination match the API contract.
 export async function stubStyles(page: Page) {
-  const unexpected: string[] = [];
-  page.on("response", (response) => {
-    if (response.url().includes("/api/v1/") && response.status() >= 400)
-      unexpected.push(`${response.status()} ${response.url()}`);
-  });
+  // Preserve these exact API responses for in-flight requests during page teardown.
+  const mockApi = async (
+    pattern: string | RegExp,
+    handler: (route: Route) => Promise<unknown>,
+  ) => {
+    await page.context().route(pattern, handler);
+    await page.route(pattern, handler);
+  };
   await stubBeer(page);
   await stubExplorerOptions(page, {
     breweries: [beer.brewery],
@@ -86,16 +119,16 @@ export async function stubStyles(page: Page) {
     countries: ["Netherlands"],
     unknown: false,
   });
-  await page.route("**/api/v1/explore/style-bounds", (route) =>
+  await mockApi("**/api/v1/explore/style-bounds", (route) =>
     route.fulfill({ json: { abv_max: 10 } }),
   );
-  await page.route("**/api/v1/explore/beers/1", (route) =>
+  await mockApi("**/api/v1/explore/beers/1", (route) =>
     route.fulfill({ json: styledBeer }),
   );
-  await page.route("**/api/v1/explore/beers/2", (route) =>
+  await mockApi("**/api/v1/explore/beers/2", (route) =>
     route.fulfill({ json: companionBeer }),
   );
-  await page.route(/\/api\/v1\/explore\/beers\?/, (route) => {
+  await mockApi(/\/api\/v1\/explore\/beers(?:\?.*)?$/, (route) => {
     const params = new URL(route.request().url()).searchParams;
     const search = (params.get("search") || "").toLowerCase();
     const items = [styledBeer, companionBeer].filter(
@@ -118,7 +151,7 @@ export async function stubStyles(page: Page) {
       },
     });
   });
-  await page.route(
+  await mockApi(
     /\/api\/v1\/explore\/(styles|breweries)(?:\/[0-9]+)?(?:\?.*)?$/,
     (route) => {
       const url = new URL(route.request().url());
@@ -160,5 +193,4 @@ export async function stubStyles(page: Page) {
       });
     },
   );
-  return unexpected;
 }

@@ -804,11 +804,36 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.beer-detail-back {
+.explorer-detail-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1rem;
+}
+.explorer-detail-navigation a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  margin-bottom: 1rem;
+  max-width: 100%;
+  text-underline-offset: 0.2em;
+}
+.beer-detail-back,
+.beer-detail-back:visited {
+  color: var(--color-action-primary);
+  font-weight: 600;
+}
+.beer-detail-catalogue,
+.beer-detail-catalogue:visited {
+  color: var(--color-text-secondary);
+}
+.explorer-detail-navigation a:hover {
+  text-decoration-thickness: 2px;
+}
+.explorer-detail-navigation a:active {
+  color: var(--color-text-primary);
+  text-decoration-thickness: 2px;
 }
 .beer-profile {
   display: flex;

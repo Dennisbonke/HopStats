@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -98,6 +99,7 @@ test.each([
   ["styles", "breweries"],
   ["beers", "styles"],
   ["breweries", "styles"],
+  ["beers", "breweries"],
 ] as const)(
   "%s catalogue via detail to %s retains the original return identity",
   async (origin, destination) => {
@@ -132,6 +134,14 @@ test.each([
           : brewery.name;
     fireEvent.click((await screen.findAllByRole("link", { name }))[0]);
     await screen.findByRole("heading", { level: 1, name });
+    const ownNavigation = screen.getByRole("navigation", {
+      name: "Detail navigation",
+    });
+    expect(within(ownNavigation).getAllByRole("link")).toHaveLength(1);
+    expect(within(ownNavigation).getByRole("link")).toHaveAttribute(
+      "href",
+      url,
+    );
     const originalKey = JSON.parse(
       screen.getByLabelText("navigation state").textContent!,
     ).state.explorerEntryKey;
@@ -140,7 +150,9 @@ test.each([
       destination === "beers"
         ? styledBeer.name
         : destination === "breweries"
-          ? `${brewery.name}: 2 unique beers`
+          ? origin === "beers"
+            ? brewery.name
+            : `${brewery.name}: 2 unique beers`
           : origin === "beers"
             ? style.name
             : `${style.name}: 2 unique beers`;
@@ -158,6 +170,16 @@ test.each([
       JSON.parse(screen.getByLabelText("navigation state").textContent!).state
         .explorerEntryKey,
     ).toBe(originalKey);
+    const navigation = screen.getByRole("navigation", {
+      name: "Detail navigation",
+    });
+    const links = within(navigation).getAllByRole("link");
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      expect.stringContaining(`/explore/${origin}/`),
+    );
+    expect(links[1]).toHaveAttribute("href", `/explore/${destination}`);
     fireEvent.click(
       screen.getByRole("link", { name: /← Back to (style|beer|brewery)$/ }),
     );
