@@ -5,14 +5,9 @@ import type {
   ExploreBrewery,
   BreweryDetail,
 } from "../src/api/explore";
-import {
-  test as base,
-  expect,
-  type Page,
-  type Request,
-  type Route,
-} from "@playwright/test";
+import { expect, type Page, type Request, type Route } from "@playwright/test";
 import { observeApiFailures } from "./api-failures";
+import { test as base } from "./api-fixtures";
 
 import { beer, stubBeer } from "./landscape-beer-fixtures";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
