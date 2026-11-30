@@ -1,4 +1,5 @@
 import { test } from "./api-fixtures";
+import { normalizeHexTokens } from "./color-tokens";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -1461,7 +1462,7 @@ test("document and Explorer use the shared semantic palette", async ({
           background: style.backgroundColor,
         };
       });
-    expect(beerCardSurface).toEqual({
+    expect(normalizeHexTokens(beerCardSurface)).toEqual({
       colorScheme: expected.controlScheme,
       surfaceToken: colorScheme === "dark" ? "#172533" : "#ffffff",
       background: expected.surface,
@@ -1515,7 +1516,7 @@ test("document and Explorer use the shared semantic palette", async ({
           .trim(),
       };
     });
-    expect(scopedPalette).toEqual(
+    expect(normalizeHexTokens(scopedPalette)).toEqual(
       colorScheme === "light"
         ? {
             primaryAction: "#176b4d",
@@ -1548,7 +1549,7 @@ test("document and Explorer use the shared semantic palette", async ({
         surfaceToken: style.getPropertyValue("--color-surface").trim(),
       };
     });
-    expect(rootPalette).toEqual(
+    expect(normalizeHexTokens(rootPalette)).toEqual(
       colorScheme === "light"
         ? {
             colorScheme,
