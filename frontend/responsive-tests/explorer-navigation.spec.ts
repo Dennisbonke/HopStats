@@ -1,4 +1,5 @@
 import { test } from "./api-fixtures";
+import { normalizeHexColor } from "./color-tokens";
 import { optionResponse } from "./explorer-option-fixtures";
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -151,7 +152,7 @@ test("Explorer colors and active tab stay distinct in light and dark themes", as
       colorScheme === "dark" ? "rgb(16, 25, 35)" : "rgb(245, 247, 251)",
     );
     expect(themeIsolation.explorerScheme).toBe(colorScheme);
-    expect(themeIsolation.explorerSurface).toBe(
+    expect(normalizeHexColor(themeIsolation.explorerSurface)).toBe(
       colorScheme === "dark" ? "#172533" : "#ffffff",
     );
     const activeTab = page.getByRole("link", { name: "Beers" });
