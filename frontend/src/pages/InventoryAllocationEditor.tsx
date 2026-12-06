@@ -9,6 +9,8 @@ import { ApiError } from "../api/client";
 import { LocationNode } from "../api/locations";
 import { Button, FormField } from "../components/ui";
 
+export type LocationOptionsStatus = "loading" | "ready" | "error";
+
 function draftOf(item: InventoryItem) {
   return item.allocations.map(({ location, quantity }) => ({
     location,
@@ -26,10 +28,14 @@ const statusLabel: Record<string, string> = {
 export default function InventoryAllocationEditor({
   item,
   locations,
+  locationStatus,
+  refreshLocations,
   onChange,
 }: {
   item: InventoryItem;
   locations: LocationNode[];
+  locationStatus: LocationOptionsStatus;
+  refreshLocations: () => Promise<void>;
   onChange: (item: InventoryItem) => void;
 }) {
   const [draft, setDraft] = useState(() => draftOf(item));
@@ -49,7 +55,7 @@ export default function InventoryAllocationEditor({
     : total > item.quantity
       ? "Allocated quantity exceeds the imported quantity."
       : null;
-  const candidates = locations.filter(
+  const candidates = (locationStatus === "ready" ? locations : []).filter(
     (location) =>
       !draft.some((row) => row.location.id === location.id) &&
       location.path.toLowerCase().includes(search.trim().toLowerCase()),
@@ -71,7 +77,7 @@ export default function InventoryAllocationEditor({
       setStale(false);
       setFeedback(message);
     } catch (reason) {
-      setStale(reason instanceof ApiError && reason.status === 409);
+      if (reason instanceof ApiError && reason.status === 409) setStale(true);
       setError(
         reason instanceof Error
           ? reason.message
@@ -80,6 +86,14 @@ export default function InventoryAllocationEditor({
     } finally {
       setPending(false);
     }
+  }
+
+  async function reloadAllocations() {
+    const [updated] = await Promise.all([
+      fetchInventoryItem(item.id),
+      refreshLocations(),
+    ]);
+    return updated;
   }
 
   function submit(event: FormEvent) {
@@ -110,45 +124,50 @@ export default function InventoryAllocationEditor({
         {validation ? "—" : item.quantity - total} unallocated
       </p>
       <fieldset disabled={pending || stale} aria-label="Location quantities">
-        {draft.map(({ location, quantity }) => (
-          <div className="inventory-allocation-row" key={location.id}>
-            <FormField id={`allocation-${location.id}`} label={location.path}>
-              <input
-                type="number"
-                aria-label={`Quantity at ${location.path}`}
-                inputMode="numeric"
-                min={1}
-                step={1}
-                value={quantity}
-                onChange={(event) => {
-                  const value = event.target.value;
+        {draft.map(({ location, quantity }) => {
+          const path =
+            locations.find(({ id }) => id === location.id)?.path ??
+            location.path;
+          return (
+            <div className="inventory-allocation-row" key={location.id}>
+              <FormField id={`allocation-${location.id}`} label={path}>
+                <input
+                  type="number"
+                  aria-label={`Quantity at ${path}`}
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  value={quantity}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDraft((rows) =>
+                      rows.map((row) =>
+                        row.location.id === location.id
+                          ? { ...row, quantity: value }
+                          : row,
+                      ),
+                    );
+                    setFeedback("");
+                  }}
+                />
+              </FormField>
+              <Button
+                type="button"
+                variant="secondary"
+                aria-label={`Remove ${path}`}
+                onClick={() => {
                   setDraft((rows) =>
-                    rows.map((row) =>
-                      row.location.id === location.id
-                        ? { ...row, quantity: value }
-                        : row,
-                    ),
+                    rows.filter((row) => row.location.id !== location.id),
                   );
                   setFeedback("");
                 }}
-              />
-            </FormField>
-            <Button
-              type="button"
-              variant="secondary"
-              aria-label={`Remove ${location.path}`}
-              onClick={() => {
-                setDraft((rows) =>
-                  rows.filter((row) => row.location.id !== location.id),
-                );
-                setFeedback("");
-              }}
-            >
-              Remove
-            </Button>
-          </div>
-        ))}
-        {locations.length > 0 && (
+              >
+                Remove
+              </Button>
+            </div>
+          );
+        })}
+        {locationStatus === "ready" && locations.length > 0 && (
           <div className="inventory-allocation-picker">
             <FormField id="allocation-search" label="Find storage location">
               <input
@@ -162,7 +181,7 @@ export default function InventoryAllocationEditor({
             </FormField>
             <FormField id="allocation-location" label="Location to add">
               <select
-                value={selected}
+                value={candidate ? selected : ""}
                 onChange={(event) => setSelected(event.target.value)}
               >
                 <option value="">
@@ -197,6 +216,24 @@ export default function InventoryAllocationEditor({
           </div>
         )}
       </fieldset>
+      {locationStatus === "loading" && (
+        <p role="status">Loading storage locations…</p>
+      )}
+      {locationStatus === "error" && !stale && (
+        <div>
+          <p role="alert">Storage locations are temporarily unavailable.</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setSelected("");
+              void refreshLocations().catch(() => undefined);
+            }}
+          >
+            Retry locations
+          </Button>
+        </div>
+      )}
       {validation && <p role="alert">{validation}</p>}
       {error && <p role="alert">{error}</p>}
       {feedback && <p role="status">{feedback}</p>}
@@ -225,12 +262,7 @@ export default function InventoryAllocationEditor({
             type="button"
             variant="secondary"
             disabled={pending}
-            onClick={() =>
-              void run(
-                () => fetchInventoryItem(item.id),
-                "Allocations reloaded.",
-              )
-            }
+            onClick={() => void run(reloadAllocations, "Allocations reloaded.")}
           >
             Reload allocations
           </Button>

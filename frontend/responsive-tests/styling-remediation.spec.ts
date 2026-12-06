@@ -3062,6 +3062,13 @@ test("Inventory detail dialog is named, modal, focus managed, and scrollable", a
       await expect(page.locator(".app")).toHaveCSS("color-scheme", colorScheme);
       await expect(page.locator(".inventory-page h2")).toHaveText("Inventory");
 
+      if (width === 320) {
+        await expect(
+          page.locator(".inventory-cards .location-line").first(),
+        ).toHaveText(longLocationPath);
+        await expectNoDocumentOverflow(page);
+      }
+
       const trigger =
         width <= 700
           ? page.locator(".inventory-cards .ui-button").first()

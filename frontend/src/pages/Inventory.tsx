@@ -1,5 +1,12 @@
 import "./Inventory.css";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   fetchInventory,
@@ -11,7 +18,9 @@ import {
 import { fetchLocations, LocationData, LocationNode } from "../api/locations";
 import { Button, Card, FormField, StatusBadge } from "../components/ui";
 
-import InventoryAllocationEditor from "./InventoryAllocationEditor";
+import InventoryAllocationEditor, {
+  type LocationOptionsStatus,
+} from "./InventoryAllocationEditor";
 
 const numberFormatter = new Intl.NumberFormat();
 
@@ -105,7 +114,7 @@ function LocationSummary({
         ? "Unresolved"
         : compact
           ? allocations.length === 1
-            ? allocations[0].location.name
+            ? allocations[0].location.path
             : `${allocations.length} locations`
           : allocations.map(({ location, quantity }) => (
               <span className="inventory-allocation-summary" key={location.id}>
@@ -170,11 +179,15 @@ function Summary({ item }: { item: InventoryItem }) {
 function DetailPanel({
   item,
   locations,
+  locationStatus,
+  refreshLocations,
   onChange,
   onClose,
 }: {
   item: InventoryItem;
   locations: LocationNode[];
+  locationStatus: LocationOptionsStatus;
+  refreshLocations: () => Promise<void>;
   onChange: (item: InventoryItem) => void;
   onClose: () => void;
 }) {
@@ -302,6 +315,8 @@ function DetailPanel({
         <InventoryAllocationEditor
           item={item}
           locations={locations}
+          locationStatus={locationStatus}
+          refreshLocations={refreshLocations}
           onChange={onChange}
         />
         {item.source_metadata && (
@@ -578,7 +593,14 @@ export default function Inventory() {
   const [styles, setStyles] = useState<Array<{ id: number; name: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [detail, setDetail] = useState<InventoryItem | null>(null);
+  const [detail, setDetail] = useState<{
+    item: InventoryItem;
+    generation: number;
+  } | null>(null);
+  const [locationStatus, setLocationStatus] =
+    useState<LocationOptionsStatus>("loading");
+  const detailRequestGeneration = useRef(0);
+  const locationRequestGeneration = useRef(0);
   const inventoryRequestGeneration = useRef(0);
   const refreshAfterEdit = useRef(false);
   const [refresh, setRefresh] = useState(0);
@@ -587,14 +609,28 @@ export default function Inventory() {
     [locations],
   );
 
-  useEffect(() => {
-    Promise.all([fetchLocations(), fetchInventoryStyles()])
-      .then(([locationData, styleData]) => {
-        setLocations(locationData);
-        setStyles(styleData);
-      })
-      .catch(() => setError("Inventory filters are temporarily unavailable."));
+  const refreshLocations = useCallback(async () => {
+    const generation = ++locationRequestGeneration.current;
+    setLocationStatus("loading");
+    try {
+      const current = await fetchLocations();
+      if (generation === locationRequestGeneration.current) {
+        setLocations(current);
+        setLocationStatus("ready");
+      }
+    } catch (reason) {
+      if (generation === locationRequestGeneration.current)
+        setLocationStatus("error");
+      throw reason;
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshLocations().catch(() => undefined);
+    fetchInventoryStyles()
+      .then(setStyles)
+      .catch(() => setError("Inventory filters are temporarily unavailable."));
+  }, [refreshLocations]);
 
   useEffect(() => {
     const generation = ++inventoryRequestGeneration.current;
@@ -656,10 +692,16 @@ export default function Inventory() {
   }
 
   async function selectDetail(item: InventoryItem) {
+    const generation = ++detailRequestGeneration.current;
+    void refreshLocations().catch(() => undefined);
     try {
-      setDetail(await fetchInventoryItem(item.id));
+      const current = await fetchInventoryItem(item.id);
+      if (generation === detailRequestGeneration.current)
+        setDetail({ item: current, generation });
     } catch {
-      setError("This inventory record is temporarily unavailable.");
+      if (generation === detailRequestGeneration.current) {
+        setError("This inventory record is temporarily unavailable.");
+      }
     }
   }
 
@@ -861,13 +903,20 @@ export default function Inventory() {
       )}
       {detail && (
         <DetailPanel
-          key={detail.id}
-          item={detail}
+          key={detail.generation}
+          item={detail.item}
           locations={locationOptions}
-          onClose={() => setDetail(null)}
+          locationStatus={locationStatus}
+          refreshLocations={refreshLocations}
+          onClose={() => {
+            ++detailRequestGeneration.current;
+            setDetail(null);
+          }}
           onChange={(updated) => {
             setDetail((current) =>
-              current?.id === updated.id ? updated : current,
+              current?.generation === detail.generation
+                ? { ...current, item: updated }
+                : current,
             );
             refreshAfterEdit.current = true;
             setRefresh((value) => value + 1);
