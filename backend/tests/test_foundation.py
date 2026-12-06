@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from backend.app.db import SessionLocal, get_db
 from backend.app.models import (
     Beer,
+    InventoryAllocation,
     InventoryItem,
     InventorySource,
     Location,
@@ -43,7 +44,7 @@ def test_top_level_locations_are_unique(client):
             session.commit()
 
 
-def test_inventory_source_and_location_must_belong_to_item_user(client):
+def test_inventory_source_and_allocated_location_must_belong_to_item_user(client):
     with SessionLocal() as session:
         owner = session.query(User).filter_by(username="local").one()
         other = User(username="other")
@@ -61,7 +62,7 @@ def test_inventory_source_and_location_must_belong_to_item_user(client):
                 inventory_source_id=source.id,
                 source_item_id="valid-item",
                 beer_id=beer.id,
-                location_id=location.id,
+                allocations=[InventoryAllocation(location_id=location.id, quantity=1)],
                 quantity=1,
                 match_status="unmatched",
             )
@@ -77,21 +78,29 @@ def test_inventory_source_and_location_must_belong_to_item_user(client):
                 match_status="unmatched",
             )
         )
-        with pytest.raises(IntegrityError):
+        with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
             session.commit()
         session.rollback()
+
+        other_item = InventoryItem(
+            user_id=other.id,
+            inventory_source_id=other_source.id,
+            source_item_id="other-item",
+            beer_id=beer.id,
+            quantity=1,
+            match_status="unmatched",
+        )
+        session.add(other_item)
+        session.commit()
         session.add(
-            InventoryItem(
+            InventoryAllocation(
+                inventory_item_id=other_item.id,
                 user_id=other.id,
-                inventory_source_id=other_source.id,
-                source_item_id="location-mismatch",
-                beer_id=beer.id,
                 location_id=location.id,
                 quantity=1,
-                match_status="unmatched",
             )
         )
-        with pytest.raises(IntegrityError):
+        with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
             session.commit()
 
 
