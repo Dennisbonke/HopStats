@@ -11,6 +11,8 @@ import {
 import { fetchLocations, LocationData, LocationNode } from "../api/locations";
 import { Button, Card, FormField, StatusBadge } from "../components/ui";
 
+import InventoryAllocationEditor from "./InventoryAllocationEditor";
+
 const numberFormatter = new Intl.NumberFormat();
 
 function dateValue(value: string | null): string {
@@ -83,13 +85,47 @@ function LocationSelect({
             {location.name}
           </option>
         ))}
-        <option value="__unresolved__">Unresolved or ambiguous</option>
+        <option value="__unresolved__">Has unallocated units</option>
       </select>
     </FormField>
   );
 }
 
+function LocationSummary({
+  item,
+  compact = false,
+}: {
+  item: InventoryItem;
+  compact?: boolean;
+}) {
+  const { allocations, unallocated_quantity: unallocated } = item;
+  return (
+    <>
+      {allocations.length === 0
+        ? "Unresolved"
+        : compact
+          ? allocations.length === 1
+            ? allocations[0].location.name
+            : `${allocations.length} locations`
+          : allocations.map(({ location, quantity }) => (
+              <span className="inventory-allocation-summary" key={location.id}>
+                {location.path}
+                {allocations.length > 1 || unallocated > 0
+                  ? ` (${numberFormatter.format(quantity)})`
+                  : ""}
+              </span>
+            ))}
+      {unallocated > 0 && (
+        <span className="inventory-allocation-summary">
+          {numberFormatter.format(unallocated)} unallocated
+        </span>
+      )}
+    </>
+  );
+}
+
 function Summary({ item }: { item: InventoryItem }) {
+  const quantity = item.location_filtered_quantity ?? item.quantity;
   return (
     <>
       <div className="inventory-card-title">
@@ -99,7 +135,9 @@ function Summary({ item }: { item: InventoryItem }) {
             {value(item.brewery_name)} · {value(item.style_name)}
           </p>
         </div>
-        <strong>{numberFormatter.format(item.quantity)} units</strong>
+        <strong>
+          {numberFormatter.format(quantity)} {quantity === 1 ? "unit" : "units"}
+        </strong>
       </div>
       <div className="inventory-card-meta">
         <span>{item.abv === null ? "ABV missing" : `${item.abv}% ABV`}</span>
@@ -112,7 +150,7 @@ function Summary({ item }: { item: InventoryItem }) {
         </p>
       )}
       <p className="location-line">
-        {item.location ? item.location.path : "No resolved storage location"}
+        <LocationSummary item={item} compact />
       </p>
       <StatusBadge
         className={`inventory-status status-pill ${item.match_status}`}
@@ -131,9 +169,13 @@ function Summary({ item }: { item: InventoryItem }) {
 
 function DetailPanel({
   item,
+  locations,
+  onChange,
   onClose,
 }: {
   item: InventoryItem;
+  locations: LocationNode[];
+  onChange: (item: InventoryItem) => void;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -149,7 +191,8 @@ function DetailPanel({
       if (dialog.open) {
         dialog.close();
       }
-      previousFocus.current?.focus();
+      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+      else document.getElementById("inventory-location-filter")?.focus();
     };
   }, []);
 
@@ -162,7 +205,7 @@ function DetailPanel({
       onKeyDown={(event) => {
         if (event.key !== "Tab") return;
         const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          'a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex]:not([tabindex="-1"])',
         );
         const first = controls.item(0);
         const last = controls.item(controls.length - 1);
@@ -242,17 +285,6 @@ function DetailPanel({
             </dd>
           </div>
           <div>
-            <dt>Storage location</dt>
-            <dd>{item.location?.path ?? "Unresolved"}</dd>
-          </div>
-          <div>
-            <dt>Location resolution</dt>
-            <dd>
-              {item.location_resolution_status} —{" "}
-              {value(item.location_resolution_detail)}
-            </dd>
-          </div>
-          <div>
             <dt>Check-in match</dt>
             <dd>{matchLabel(item.match_status)}</dd>
           </div>
@@ -267,6 +299,11 @@ function DetailPanel({
             <p>{item.notes}</p>
           </div>
         )}
+        <InventoryAllocationEditor
+          item={item}
+          locations={locations}
+          onChange={onChange}
+        />
         {item.source_metadata && (
           <div className="notes-block">
             <strong>Source metadata</strong>
@@ -331,13 +368,19 @@ function InventoryRows({
                   <span className="muted">{value(item.brewery_name)}</span>
                 </td>
                 <td>{value(item.style_name)}</td>
-                <td>{numberFormatter.format(item.quantity)}</td>
+                <td>
+                  {numberFormatter.format(
+                    item.location_filtered_quantity ?? item.quantity,
+                  )}
+                </td>
                 <td>{item.abv === null ? "Missing" : `${item.abv}%`}</td>
                 <td>
                   {dateValue(item.best_before)}
                   {item.best_before_suspicious && " ⚠"}
                 </td>
-                <td>{item.location?.path ?? "Unresolved"}</td>
+                <td>
+                  <LocationSummary item={item} />
+                </td>
                 <td>
                   <StatusBadge
                     className={`inventory-status status-pill ${item.match_status}`}
@@ -459,13 +502,19 @@ function GroupedInventoryRows({
                         </span>
                       </td>
                       <td>{value(item.style_name)}</td>
-                      <td>{numberFormatter.format(item.quantity)}</td>
+                      <td>
+                        {numberFormatter.format(
+                          item.location_filtered_quantity ?? item.quantity,
+                        )}
+                      </td>
                       <td>{item.abv === null ? "Missing" : `${item.abv}%`}</td>
                       <td>
                         {dateValue(item.best_before)}
                         {item.best_before_suspicious && " ⚠"}
                       </td>
-                      <td>{item.location?.path ?? "Unresolved"}</td>
+                      <td>
+                        <LocationSummary item={item} />
+                      </td>
                       <td>
                         <StatusBadge
                           className={`inventory-status status-pill ${item.match_status}`}
@@ -531,6 +580,12 @@ export default function Inventory() {
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<InventoryItem | null>(null);
   const inventoryRequestGeneration = useRef(0);
+  const refreshAfterEdit = useRef(false);
+  const [refresh, setRefresh] = useState(0);
+  const locationOptions = useMemo(
+    () => flattenLocations(locations?.locations ?? []),
+    [locations],
+  );
 
   useEffect(() => {
     Promise.all([fetchLocations(), fetchInventoryStyles()])
@@ -557,11 +612,15 @@ export default function Inventory() {
       params.set("location_id", location);
       params.set("include_descendants", String(includeDescendants));
     }
-    setLoading(true);
+    if (!refreshAfterEdit.current) setLoading(true);
+    refreshAfterEdit.current = false;
     setError(null);
     fetchInventory(params)
       .then((result) => {
-        if (generation === inventoryRequestGeneration.current) setData(result);
+        if (generation !== inventoryRequestGeneration.current) return;
+        setData(result);
+        if (result.total_pages < page && page > 1)
+          setPage(Math.max(1, result.total_pages));
       })
       .catch(() => {
         if (generation === inventoryRequestGeneration.current) {
@@ -580,6 +639,7 @@ export default function Inventory() {
     location,
     match,
     page,
+    refresh,
     sort,
     style,
   ]);
@@ -799,7 +859,21 @@ export default function Inventory() {
           </div>
         </Card>
       )}
-      {detail && <DetailPanel item={detail} onClose={() => setDetail(null)} />}
+      {detail && (
+        <DetailPanel
+          key={detail.id}
+          item={detail}
+          locations={locationOptions}
+          onClose={() => setDetail(null)}
+          onChange={(updated) => {
+            setDetail((current) =>
+              current?.id === updated.id ? updated : current,
+            );
+            refreshAfterEdit.current = true;
+            setRefresh((value) => value + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

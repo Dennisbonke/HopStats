@@ -489,3 +489,45 @@
     max-height: 100dvh;
   }
 }
+
+.inventory-page .inventory-allocation-summary {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.inventory-page .inventory-allocation-editor,
+.inventory-page .inventory-allocation-editor fieldset,
+.inventory-page .inventory-allocation-picker {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.inventory-page .inventory-allocation-editor {
+  padding: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+}
+
+.inventory-page .inventory-allocation-editor :is(h3, p, fieldset) {
+  margin: 0;
+}
+
+.inventory-page .inventory-allocation-editor fieldset {
+  padding: 0;
+  border: 0;
+}
+
+.inventory-page .inventory-allocation-row,
+.inventory-page .inventory-allocation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.inventory-page .inventory-allocation-row .ui-form-field {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

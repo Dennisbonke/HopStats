@@ -302,7 +302,11 @@ export default function Locations() {
     if (
       !selected ||
       selectedLocked ||
-      !window.confirm(`Delete “${selected.name}”?`)
+      !window.confirm(
+        selected.total_units
+          ? `Delete “${selected.name}”? Inventory allocated here will be reconciled.`
+          : `Delete “${selected.name}”?`,
+      )
     )
       return;
     await runMutation(() => deleteLocation(selected.id));
@@ -411,7 +415,7 @@ export default function Locations() {
               )}
               <div className="unresolved-summary">
                 <strong>
-                  {data.unresolved.record_count} unresolved or ambiguous records
+                  {data.unresolved.record_count} records with unresolved units
                 </strong>
                 <span>{data.unresolved.total_units} units</span>
                 <Link
@@ -436,6 +440,8 @@ export default function Locations() {
                       <span className="muted">
                         {selected.record_count} records · {selected.total_units}{" "}
                         units
+                        {selected.unique_beers !== undefined &&
+                          ` · ${selected.unique_beers} unique beers`}
                       </span>
                     </div>
                     <Link

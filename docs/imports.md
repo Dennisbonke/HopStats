@@ -117,7 +117,8 @@ The authenticated **Locations** page is now the normal administration surface
 for database-managed locations. It creates database-owned roots and children,
 supports stable-ID rename/move/description edits, and manages UI aliases. Every
 mutation reconciles automatic inventory assignments synchronously; explicit
-assignments and original notes are preserved. Configuration-managed locations,
+assignments and original notes are preserved. Deleting a location leaves its
+manual units unallocated. Configuration-managed locations,
 aliases, and rules are shown with their provenance and remain read-only.
 
 The `locations.managed_by_config` migration field is `true` for locations
@@ -134,8 +135,8 @@ ownership or configuration.
 
 For a failed deployment, stop the application, preserve the failed database,
 and restore the last known-good SQLite file from the Docker volume backup
-before restarting. Alembic migrations are additive here and do not rewrite
-location IDs, aliases, rules, or inventory assignments.
+before restarting. See [allocation migration and rollback](inventory.md#allocation-migration-and-rollback)
+for the inventory schema upgrade.
 
 For initial single-account provisioning, `HOPSTATS_LOCATION_CONFIG_USERNAME`
 may be used instead. If neither owner setting is supplied, a configuration is
@@ -155,11 +156,18 @@ HOPSTATS_LOCATION_CONFIG_USER_ID=1 \
   python -m backend.app.reconcile_locations
 ```
 
-Only automatically resolved records are recalculated. Explicit assignments are
-preserved. Resolution precedence is: explicit assignment, exact normalized
-canonical name or alias, exact matching notes line, configured exact/line/prefix
-rule by descending priority, then unresolved. Equal-priority rules for different
-locations produce `ambiguous`; unrelated note text is not searched by substring.
+Automatic entries are recalculated. A single resolved location line receives
+the entire imported quantity. When multiple note lines provide location
+evidence, each unambiguously matched line receives one unit, repeated locations
+are combined, and remaining units stay unallocated. More lines than units
+leave the entry ambiguous. Whole-note aliases and rules support free-form
+notes without structured location evidence. Matching uses the existing
+canonical names, aliases, and configured rule priorities.
+
+An identical reimport or a change limited to line endings, whitespace within or
+around lines, or blank lines preserves a manual allocation, including an empty
+one. A quantity change or meaningful change to the original notes restores
+automatic matching. The original notes are stored as supplied in the CSV.
 
 ## Adding an importer
 

@@ -240,7 +240,17 @@ const inventoryItems = [
     matched_checkin_beer_id: null,
     source_metadata: null,
   },
-];
+].map((item) => ({
+  ...item,
+  allocations: item.location
+    ? [{ location: item.location, quantity: item.quantity }]
+    : [],
+  allocated_quantity: item.location ? item.quantity : 0,
+  unallocated_quantity: item.location ? 0 : item.quantity,
+  location_filtered_quantity: null as number | null,
+  allocation_method: "automatic" as "automatic" | "manual",
+  allocation_revision: `test-revision-${item.id}`,
+}));
 
 const checkins = {
   start: "2026-01-01",
@@ -3150,6 +3160,130 @@ test("Inventory detail dialog is named, modal, focus managed, and scrollable", a
     await expectNoDocumentOverflow(page);
     await page.keyboard.press("Escape");
   }
+});
+
+test("Inventory shows a compact allocation summary and edits scoped stock", async ({
+  page,
+  baseURL,
+}) => {
+  await stubApplication(page);
+  const csrf = "inventory-fixture-token";
+  await page
+    .context()
+    .addCookies([{ name: "hopstats_csrf", value: csrf, url: baseURL! }]);
+  const a = { id: 1, name: "Plastic bak HQ", path: "Plastic bak HQ" };
+  const b = {
+    id: 2,
+    name: "Guild doos juni 2026",
+    path: "Guild doos juni 2026",
+  };
+  const notes = `${a.name}\n${b.name}`;
+  const automatic = {
+    ...inventoryItems[0],
+    beer_name: "Allocated IPA",
+    location: null,
+    notes,
+    allocations: [
+      { location: a, quantity: 1 },
+      { location: b, quantity: 1 },
+    ],
+  };
+  let item: (typeof inventoryItems)[number] = automatic;
+  await page.route(/\/api\/v1\/locations$/, (route) =>
+    route.fulfill({
+      json: {
+        locations: [
+          locationNode(a.id, a.name, null, a.path),
+          locationNode(b.id, b.name, null, b.path),
+        ],
+        unresolved: { record_count: 0, total_units: 0 },
+      },
+    }),
+  );
+  await page.route(/\/api\/v1\/inventory\?/, async (route) => {
+    expect(new URL(route.request().url()).searchParams.get("location_id")).toBe(
+      "1",
+    );
+    await route.fulfill({
+      json: {
+        items: [{ ...item, location_filtered_quantity: 1 }],
+        page: 1,
+        page_size: 25,
+        total: 1,
+        total_pages: 1,
+        style_groups: [],
+      },
+    });
+  });
+  await page.route(/\/api\/v1\/inventory\/1$/, (route) =>
+    route.fulfill({ json: item }),
+  );
+  await page.route(/\/api\/v1\/inventory\/1\/allocations$/, async (route) => {
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().headers()["x-csrf-token"]).toBe(csrf);
+    expect(route.request().postDataJSON()).toEqual({
+      revision: automatic.allocation_revision,
+      allocations: [{ location_id: a.id, quantity: 1 }],
+    });
+    item = {
+      ...automatic,
+      location: a,
+      allocations: [automatic.allocations[0]],
+      allocated_quantity: 1,
+      unallocated_quantity: 1,
+      location_resolution_status: "partial",
+      allocation_method: "manual",
+      allocation_revision: "manual-revision",
+    };
+    await route.fulfill({ json: item });
+  });
+  await page.route(
+    /\/api\/v1\/inventory\/1\/allocations\/reset$/,
+    async (route) => {
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postDataJSON()).toEqual({
+        revision: "manual-revision",
+      });
+      item = automatic;
+      await route.fulfill({ json: item });
+    },
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/inventory?location_id=1");
+  const cards = page.locator(".inventory-cards");
+  await expect(cards.getByText("2 locations")).toBeVisible();
+  await expect(cards.getByText("1 unit", { exact: true })).toBeVisible();
+  await cards.getByRole("button", { name: "View record details" }).click();
+  const dialog = page.getByRole("dialog", { name: "Allocated IPA" });
+  await expect(dialog.locator(".notes-block p")).toHaveJSProperty(
+    "textContent",
+    notes,
+  );
+  await expect(
+    dialog.getByRole("spinbutton", { name: `Quantity at ${a.path}` }),
+  ).toHaveValue("1");
+  await dialog.getByRole("button", { name: `Remove ${b.path}` }).click();
+  await dialog.getByRole("button", { name: "Save allocations" }).click();
+  await expect(dialog.getByText("Partial · Manual")).toBeVisible();
+  await expect(
+    dialog.getByText("2 imported · 1 allocated · 1 unallocated"),
+  ).toBeVisible();
+  await dialog
+    .getByRole("searchbox", { name: "Find storage location" })
+    .fill("guild");
+  await dialog
+    .getByRole("combobox", { name: "Location to add" })
+    .selectOption(String(b.id));
+  await dialog.getByRole("button", { name: "Add location" }).click();
+  await expect(
+    dialog.getByText("2 imported · 2 allocated · 0 unallocated"),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset to automatic" }).click();
+  await expect(dialog.getByText("Matched · Automatic")).toBeVisible();
+  await expect(
+    dialog.getByRole("spinbutton", { name: `Quantity at ${b.path}` }),
+  ).toHaveValue("1");
+  await expectNoDocumentOverflow(page);
 });
 
 test("Locations preserve hierarchy and wrap long names at every viewport", async ({

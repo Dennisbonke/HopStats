@@ -4,10 +4,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session, selectinload
 
 from ..models import (
+    InventoryAllocation,
     InventoryItem,
     InventorySource,
     Location,
@@ -20,8 +21,13 @@ from ..schemas.locations import (
     LocationNodeResponse,
     UnresolvedLocationResponse,
 )
+from .inventory_allocations import (
+    allocated_quantity,
+    apply_allocations,
+    begin_inventory_transaction,
+    manual_resolution,
+)
 from .location_resolution import (
-    LocationResolution,
     LocationResolver,
     display_location,
     normalize_location,
@@ -48,6 +54,7 @@ class LocationNotFound(ValueError):
 class LocationCounts:
     records: int = 0
     units: int = 0
+    unique_beers: int = 0
 
 
 class LocationService:
@@ -200,6 +207,7 @@ class LocationService:
         return location
 
     def delete_location(self, user_id: int, location_id: int) -> None:
+        begin_inventory_transaction(self.session, write=True)
         location = self._get_location(user_id, location_id)
         if location.managed_by_config is not False:
             raise LocationConflictError("location ownership is not database-managed")
@@ -212,15 +220,6 @@ class LocationService:
             is not None
         ):
             raise LocationConflictError("location has child locations")
-        if (
-            self.session.scalar(
-                select(InventoryItem.id).where(
-                    InventoryItem.user_id == user_id, InventoryItem.location_id == location_id
-                )
-            )
-            is not None
-        ):
-            raise LocationConflictError("location is referenced by inventory records")
         if (
             self.session.scalar(
                 select(LocationAlias.id).where(
@@ -240,6 +239,40 @@ class LocationService:
             is not None
         ):
             raise LocationConflictError("location still has resolution rules")
+        self.session.execute(
+            update(InventoryItem)
+            .where(
+                InventoryItem.user_id == user_id,
+                InventoryItem.id.in_(
+                    select(InventoryAllocation.inventory_item_id).where(
+                        InventoryAllocation.location_id == location_id
+                    )
+                ),
+            )
+            .values(allocation_revision=func.lower(func.hex(func.randomblob(16))))
+        )
+        affected = self.session.scalars(
+            delete(InventoryAllocation)
+            .where(InventoryAllocation.location_id == location_id)
+            .returning(InventoryAllocation.inventory_item_id)
+        ).all()
+        if affected:
+            # Load by user and method to keep SQLite parameter counts bounded.
+            affected_ids = set(affected)
+            items = self.session.scalars(
+                select(InventoryItem)
+                .options(selectinload(InventoryItem.allocations))
+                .where(
+                    InventoryItem.user_id == user_id,
+                    InventoryItem.location_assignment_kind == "explicit",
+                )
+            )
+            for item in items:
+                if item.id in affected_ids:
+                    quantities = {row.location_id: row.quantity for row in item.allocations}
+                    apply_allocations(
+                        item, manual_resolution(item.quantity, quantities), manual=True
+                    )
         self.session.delete(location)
         self.session.flush()
 
@@ -406,31 +439,20 @@ class LocationService:
         self.session.flush()
         return result
 
-    def resolve_item(
-        self, user_id: int, item: InventoryItem, resolver: LocationResolver | None = None
-    ) -> LocationResolution:
-        if item.location_assignment_kind == "explicit" and item.location_id is not None:
-            return LocationResolution(
-                "resolved", item.location_id, "manual", "Explicit assignment preserved."
-            )
-        resolver = resolver or LocationResolver(self.session, user_id)
-        return resolver.resolve(item.notes)
-
     def reconcile(self, user_id: int) -> int:
+        begin_inventory_transaction(self.session, write=True)
         resolver = LocationResolver(self.session, user_id)
-        source_id = self._source_id(user_id)
-        if source_id is None:
-            return 0
         items = self.session.scalars(
-            select(InventoryItem).where(
-                InventoryItem.user_id == user_id, InventoryItem.inventory_source_id == source_id
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(
+                InventoryItem.user_id == user_id,
+                InventoryItem.location_assignment_kind == "automatic",
             )
-        ).all()
-        changed = 0
-        for item in items:
-            result = self.resolve_item(user_id, item, resolver)
-            changed += self._apply_resolution(item, result)
-        return changed
+        )
+        return sum(
+            apply_allocations(item, resolver.allocate(item.notes, item.quantity)) for item in items
+        )
 
     def reconciliation_summary(self, user_id: int, changed_records: int) -> dict[str, int]:
         source_id = self._source_id(user_id)
@@ -439,7 +461,7 @@ class LocationService:
             unresolved, ambiguous = self.session.execute(
                 select(
                     func.count(InventoryItem.id).filter(
-                        InventoryItem.location_resolution_status == "unresolved"
+                        InventoryItem.location_resolution_status.in_(("unresolved", "partial"))
                     ),
                     func.count(InventoryItem.id).filter(
                         InventoryItem.location_resolution_status == "ambiguous"
@@ -455,23 +477,8 @@ class LocationService:
             "ambiguous_records": int(ambiguous or 0),
         }
 
-    @staticmethod
-    def _apply_resolution(item: InventoryItem, result: LocationResolution) -> int:
-        values: dict[str, Any] = {
-            "location_id": result.location_id,
-            "location_resolution_status": result.status,
-            "location_resolution_source": result.source,
-            "location_resolution_detail": result.detail,
-            "location_assignment_kind": "automatic",
-        }
-        if item.location_assignment_kind == "explicit" and item.location_id is not None:
-            values["location_assignment_kind"] = "explicit"
-        changed = any(getattr(item, key) != value for key, value in values.items())
-        for key, value in values.items():
-            setattr(item, key, value)
-        return int(changed)
-
     def tree(self, user_id: int) -> LocationListResponse:
+        begin_inventory_transaction(self.session)
         locations = self.session.scalars(
             select(Location).where(Location.user_id == user_id).order_by(Location.id)
         ).all()
@@ -533,6 +540,7 @@ class LocationService:
                 ),
                 record_count=count.records,
                 total_units=count.units,
+                unique_beers=count.unique_beers,
                 children=[node(child) for child in children[location.id]],
             )
 
@@ -568,7 +576,7 @@ class LocationService:
             .where(Location.user_id == user_id)
             .cte("location_descendants", recursive=True)
         )
-        descendants = descendants.union_all(
+        descendants = descendants.union(
             select(descendants.c.root_id, Location.id)
             .join(descendants, Location.parent_id == descendants.c.descendant_id)
             .where(Location.user_id == user_id)
@@ -576,34 +584,39 @@ class LocationService:
         rows = self.session.execute(
             select(
                 descendants.c.root_id,
-                func.count(InventoryItem.id),
-                func.coalesce(func.sum(InventoryItem.quantity), 0),
+                func.count(func.distinct(InventoryItem.id)),
+                func.sum(InventoryAllocation.quantity),
+                func.count(func.distinct(InventoryItem.beer_id)),
             )
             .select_from(descendants)
-            .outerjoin(
-                InventoryItem,
-                (InventoryItem.location_id == descendants.c.descendant_id)
-                & (InventoryItem.user_id == user_id)
-                & (InventoryItem.inventory_source_id == source_id),
+            .join(
+                InventoryAllocation, InventoryAllocation.location_id == descendants.c.descendant_id
+            )
+            .join(InventoryItem, InventoryItem.id == InventoryAllocation.inventory_item_id)
+            .where(
+                InventoryItem.user_id == user_id,
+                InventoryItem.inventory_source_id == source_id,
             )
             .group_by(descendants.c.root_id)
-        ).all()
-        return {row[0]: LocationCounts(int(row[1]), int(row[2] or 0)) for row in rows}
+        )
+        return {root: LocationCounts(records, units, beers) for root, records, units, beers in rows}
 
     def _unresolved_counts(self, user_id: int) -> tuple[int, int]:
         source_id = self._source_id(user_id)
         if source_id is None:
             return 0, 0
+        remaining = InventoryItem.quantity - allocated_quantity()
         records, units = self.session.execute(
-            select(
-                func.count(InventoryItem.id), func.coalesce(func.sum(InventoryItem.quantity), 0)
-            ).where(
+            select(func.count(InventoryItem.id), func.coalesce(func.sum(remaining), 0)).where(
                 InventoryItem.user_id == user_id,
-                InventoryItem.location_id.is_(None),
                 InventoryItem.inventory_source_id == source_id,
+                or_(
+                    remaining > 0,
+                    InventoryItem.location_resolution_status.in_(("unresolved", "ambiguous")),
+                ),
             )
         ).one()
-        return int(records), int(units or 0)
+        return int(records), int(units)
 
     def _source_id(self, user_id: int) -> int | None:
         return self.session.scalar(

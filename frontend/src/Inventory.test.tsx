@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 
+const shelf = { id: 4, name: "Shelf A", path: "Storage → Shelf A" };
+const cellar = { id: 5, name: "Cellar", path: "Storage → Cellar" };
 const item = {
   id: 1,
   source_item_id: "stash-1",
@@ -29,7 +31,13 @@ const item = {
   purchase_price: 4.5,
   created_at_source: null,
   imported_at: "2026-10-01T00:00:00+00:00",
-  location: { id: 4, name: "Shelf A", path: "Storage → Shelf A" },
+  location: shelf,
+  allocations: [{ location: shelf, quantity: 2 }],
+  allocated_quantity: 2,
+  unallocated_quantity: 0,
+  location_filtered_quantity: null,
+  allocation_method: "automatic",
+  allocation_revision: "initial-revision",
   location_resolution_status: "resolved",
   location_resolution_source: "alias",
   location_resolution_detail: "Exact normalized location name or alias.",
@@ -380,4 +388,101 @@ test("ignores out-of-order inventory responses and stale errors", async () => {
     ).not.toBeInTheDocument(),
   );
   expect(screen.queryByText("Old result")).not.toBeInTheDocument();
+});
+
+test("shows scoped units and saves partial allocations with the current revision", async () => {
+  const full = {
+    ...item,
+    quantity: 3,
+    location: null,
+    allocations: [
+      { location: shelf, quantity: 1 },
+      { location: cellar, quantity: 1 },
+    ],
+    unallocated_quantity: 1,
+    location_resolution_status: "partial",
+    notes: "Shelf A\r\nCellar",
+  };
+  const partial = {
+    ...full,
+    location: shelf,
+    allocations: [full.allocations[0]],
+    allocated_quantity: 1,
+    unallocated_quantity: 2,
+    allocation_method: "manual",
+    allocation_revision: "saved-revision",
+  };
+  const mockFetch = vi.mocked(fetch);
+  const original = mockFetch.getMockImplementation()!;
+  mockFetch.mockImplementation((url, init) => {
+    if (url === "/api/v1/inventory/1/allocations" && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual({
+        revision: "initial-revision",
+        allocations: [{ location_id: shelf.id, quantity: 1 }],
+      });
+      return Promise.resolve(new Response(JSON.stringify(partial)));
+    }
+    if (
+      url === "/api/v1/inventory/1/allocations/reset" &&
+      init?.method === "POST"
+    ) {
+      expect(JSON.parse(String(init.body))).toEqual({
+        revision: "saved-revision",
+      });
+      return Promise.resolve(new Response(JSON.stringify(full)));
+    }
+    if (url === "/api/v1/inventory/1")
+      return Promise.resolve(new Response(JSON.stringify(full)));
+    if (String(url).startsWith("/api/v1/inventory?"))
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            items: [{ ...full, location_filtered_quantity: 1 }],
+            page: 1,
+            page_size: 25,
+            total: 1,
+            total_pages: 1,
+          }),
+        ),
+      );
+    return original(url, init);
+  });
+
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={["/inventory?location_id=4"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("2 locations")).toBeInTheDocument();
+  expect(screen.getByText("Storage → Cellar (1)")).toBeInTheDocument();
+  expect(screen.getByText("1 unit", { exact: true })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Details" }));
+
+  const shelfQuantity = await screen.findByRole("spinbutton", {
+    name: "Quantity at Storage → Shelf A",
+  });
+  await user.clear(shelfQuantity);
+  await user.type(shelfQuantity, "3");
+  const save = screen.getByRole("button", { name: "Save allocations" });
+  expect(save).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Allocated quantity exceeds the imported quantity.",
+  );
+  await user.clear(shelfQuantity);
+  await user.type(shelfQuantity, "1");
+  await user.click(
+    screen.getByRole("button", { name: "Remove Storage → Cellar" }),
+  );
+  await user.click(save);
+  expect(await screen.findByText("Allocations saved.")).toBeInTheDocument();
+  expect(screen.getByText("Partial · Manual")).toBeInTheDocument();
+  expect(
+    screen.getByText("3 imported · 1 allocated · 2 unallocated"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Reset to automatic" }));
+  expect(
+    await screen.findByText("Automatic matching restored."),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Partial · Automatic")).toBeInTheDocument();
 });

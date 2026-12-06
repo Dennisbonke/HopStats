@@ -1,18 +1,36 @@
 import json
 from math import ceil
 from typing import Any
+from uuid import uuid4
 
-from sqlalchemy import Select, String, asc, desc, func, literal, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, String, asc, desc, func, literal, or_, select, update
+from sqlalchemy.orm import Session, selectinload
 
-from ..models import Beer, BeerStyle, Brewery, InventoryItem, InventorySource, Location
+from ..models import (
+    Beer,
+    BeerStyle,
+    Brewery,
+    InventoryAllocation,
+    InventoryItem,
+    InventorySource,
+    Location,
+)
 from ..schemas.inventory import (
+    AllocationInput,
+    InventoryAllocationResponse,
     InventoryItemResponse,
     InventoryListResponse,
     InventoryStyleGroupCount,
     InventoryStyleResponse,
     LocationPathResponse,
 )
+from .inventory_allocations import (
+    allocated_quantity,
+    apply_allocations,
+    begin_inventory_transaction,
+    manual_resolution,
+)
+from .location_resolution import LocationResolver
 
 
 class InventoryLocationNotFound(ValueError):
@@ -20,6 +38,14 @@ class InventoryLocationNotFound(ValueError):
 
 
 class InventoryFilterError(ValueError):
+    pass
+
+
+class InventoryItemNotFound(ValueError):
+    pass
+
+
+class StaleAllocationRevision(ValueError):
     pass
 
 
@@ -62,20 +88,32 @@ class InventoryService:
         if location_id is not None and unresolved:
             raise InventoryFilterError("location_id and unresolved cannot be combined")
 
+        begin_inventory_transaction(self.session)
         source_id = self._source_id(user_id)
         query = self._base_query(user_id, source_id)
+        scoped_quantity = None
+        if location_id is not None:
+            scope = self._location_scope(user_id, location_id, include_descendants)
+            scoped = (
+                select(
+                    InventoryAllocation.inventory_item_id,
+                    func.sum(InventoryAllocation.quantity).label("quantity"),
+                )
+                .where(InventoryAllocation.location_id.in_(scope))
+                .group_by(InventoryAllocation.inventory_item_id)
+                .subquery()
+            )
+            query = query.join(scoped, scoped.c.inventory_item_id == InventoryItem.id)
+            scoped_quantity = scoped.c.quantity
         query = self._apply_filters(
             query,
-            user_id=user_id,
             search=search,
-            location_id=location_id,
-            include_descendants=include_descendants,
             unresolved=unresolved,
             match_status=match_status,
             style_id=style_id,
         )
         total = self.session.scalar(select(func.count()).select_from(query.subquery())) or 0
-        orderings = self._sort(sort, user_id=user_id)
+        orderings = self._sort(sort, user_id=user_id, scoped_quantity=scoped_quantity)
         style_groups: list[InventoryStyleGroupCount] = []
         if group_by == "style":
             filtered = (
@@ -110,7 +148,8 @@ class InventoryService:
                 asc(BeerStyle.id),
                 *orderings,
             ]
-        query = query.order_by(*orderings)
+        query = query.add_columns(scoped_quantity if scoped_quantity is not None else literal(None))
+        query = query.options(selectinload(InventoryItem.allocations)).order_by(*orderings)
         rows_query = query.offset((page - 1) * page_size).limit(page_size)
         rows = self.session.execute(rows_query).all()
         locations = self._location_paths(user_id)
@@ -125,15 +164,62 @@ class InventoryService:
         )
 
     def get_inventory(self, user_id: int, item_id: int) -> InventoryItemResponse | None:
+        begin_inventory_transaction(self.session)
         source_id = self._source_id(user_id)
         if source_id is None:
             return None
         row = self.session.execute(
-            self._base_query(user_id, source_id).where(InventoryItem.id == item_id)
+            self._base_query(user_id, source_id)
+            .add_columns(literal(None))
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.id == item_id)
         ).first()
         if row is None:
             return None
         return self._response(row, self._location_paths(user_id), include_metadata=True)
+
+    def update_allocations(
+        self,
+        user_id: int,
+        item_id: int,
+        revision: str,
+        allocations: list[AllocationInput] | None,
+    ) -> InventoryItemResponse:
+        # A compare-and-swap also acquires SQLite's write lock before reading
+        # locations or allocations, so imports cannot interleave with replacement.
+        claimed = self.session.scalar(
+            update(InventoryItem)
+            .where(
+                InventoryItem.id == item_id,
+                InventoryItem.user_id == user_id,
+                InventoryItem.inventory_source_id == self._source_query(user_id).scalar_subquery(),
+                InventoryItem.allocation_revision == revision,
+            )
+            .values(allocation_revision=uuid4().hex)
+            .returning(InventoryItem.id)
+        )
+        if claimed is None:
+            if self.get_inventory(user_id, item_id) is None:
+                raise InventoryItemNotFound("inventory item not found")
+            raise StaleAllocationRevision("This inventory entry changed. Reload it before editing.")
+        item = self.session.get(
+            InventoryItem, item_id, options=[selectinload(InventoryItem.allocations)]
+        )
+        resolver = LocationResolver(self.session, user_id)
+        if allocations is None:
+            result = resolver.allocate(item.notes, item.quantity)
+        else:
+            quantities = {row.location_id: row.quantity for row in allocations}
+            if len(quantities) != len(allocations):
+                raise InventoryFilterError("Choose each location only once.")
+            if quantities.keys() - resolver.by_id.keys():
+                raise InventoryFilterError("Choose existing storage locations for this account.")
+            if sum(quantities.values()) > item.quantity:
+                raise InventoryFilterError("Allocated quantity exceeds the imported quantity.")
+            result = manual_resolution(item.quantity, quantities)
+        apply_allocations(item, result, manual=allocations is not None)
+        self.session.flush()
+        return self.get_inventory(user_id, item_id)
 
     def styles(self, user_id: int) -> list[InventoryStyleResponse]:
         source_id = self._source_id(user_id)
@@ -152,8 +238,9 @@ class InventoryService:
         ).all()
         return [InventoryStyleResponse(id=row.id, name=row.name) for row in rows]
 
-    def _source_id(self, user_id: int) -> int | None:
-        return self.session.scalar(
+    @staticmethod
+    def _source_query(user_id: int):
+        return (
             select(InventorySource.id)
             .where(
                 InventorySource.user_id == user_id,
@@ -163,16 +250,15 @@ class InventoryService:
             .limit(1)
         )
 
+    def _source_id(self, user_id: int) -> int | None:
+        return self.session.scalar(self._source_query(user_id))
+
     def _base_query(self, user_id: int, source_id: int | None) -> Select[Any]:
         query = (
-            select(InventoryItem, Beer, Brewery, BeerStyle, Location, InventorySource)
+            select(InventoryItem, Beer, Brewery, BeerStyle, InventorySource)
             .join(Beer, Beer.id == InventoryItem.beer_id)
             .outerjoin(Brewery, Brewery.id == Beer.brewery_id)
             .outerjoin(BeerStyle, BeerStyle.id == Beer.style_id)
-            .outerjoin(
-                Location,
-                (Location.id == InventoryItem.location_id) & (Location.user_id == user_id),
-            )
             .join(InventorySource, InventorySource.id == InventoryItem.inventory_source_id)
             .where(
                 InventoryItem.user_id == user_id,
@@ -190,10 +276,7 @@ class InventoryService:
         self,
         query: Select[Any],
         *,
-        user_id: int,
         search: str | None,
-        location_id: int | None,
-        include_descendants: bool,
         unresolved: bool,
         match_status: str | None,
         style_id: int | None,
@@ -207,34 +290,36 @@ class InventoryService:
                     InventoryItem.notes.ilike(f"%{value}%", escape="\\"),
                 )
             )
-        if location_id is not None:
-            location = self.session.scalar(
-                select(Location.id).where(Location.id == location_id, Location.user_id == user_id)
+        if unresolved:
+            query = query.where(
+                or_(
+                    InventoryItem.quantity > allocated_quantity(),
+                    InventoryItem.location_resolution_status.in_(("unresolved", "ambiguous")),
+                )
             )
-            if location is None:
-                raise InventoryLocationNotFound("location not found")
-            if include_descendants:
-                tree = select(Location.id.label("id")).where(
-                    Location.id == location_id, Location.user_id == user_id
-                )
-                tree = tree.cte("inventory_location_tree", recursive=True)
-                tree = tree.union_all(
-                    select(Location.id)
-                    .join(tree, Location.parent_id == tree.c.id)
-                    .where(Location.user_id == user_id)
-                )
-                query = query.where(InventoryItem.location_id.in_(select(tree.c.id)))
-            else:
-                query = query.where(InventoryItem.location_id == location_id)
-        elif unresolved:
-            query = query.where(InventoryItem.location_id.is_(None))
         if match_status:
             query = query.where(InventoryItem.match_status == match_status)
         if style_id is not None:
             query = query.where(Beer.style_id == style_id)
         return query
 
-    def _sort(self, sort: str, *, user_id: int):
+    def _location_scope(self, user_id: int, location_id: int, include_descendants: bool):
+        location = select(Location.id).where(
+            Location.id == location_id, Location.user_id == user_id
+        )
+        if self.session.scalar(location) is None:
+            raise InventoryLocationNotFound("location not found")
+        if not include_descendants:
+            return location
+        tree = location.cte("inventory_location_tree", recursive=True)
+        tree = tree.union(
+            select(Location.id)
+            .join(tree, Location.parent_id == tree.c.id)
+            .where(Location.user_id == user_id)
+        )
+        return select(tree.c.id)
+
+    def _sort(self, sort: str, *, user_id: int, scoped_quantity):
         if sort.startswith("-"):
             descending = True
             key = sort[1:]
@@ -249,7 +334,11 @@ class InventoryService:
             key = sort
         if key not in SORT_COLUMNS:
             raise InventoryFilterError("unsupported inventory sort")
-        column = SORT_COLUMNS[key]
+        column = (
+            scoped_quantity
+            if key == "quantity" and scoped_quantity is not None
+            else SORT_COLUMNS[key]
+        )
         primary = desc(column) if descending else asc(column)
         if key in {"abv", "best_before", "brewery", "style", "location", "quantity", "imported"}:
             primary = primary.nulls_last()
@@ -282,10 +371,14 @@ class InventoryService:
                 .where(child.c.user_id == user_id)
             )
             path_expression = (
-                select(paths.c.path).where(paths.c.id == Location.id).scalar_subquery()
+                select(func.min(func.lower(paths.c.path)))
+                .select_from(InventoryAllocation)
+                .join(paths, paths.c.id == InventoryAllocation.location_id)
+                .where(InventoryAllocation.inventory_item_id == InventoryItem.id)
+                .correlate(InventoryItem)
+                .scalar_subquery()
             )
-            lowered_path = func.lower(path_expression)
-            ordered_path = desc(lowered_path) if descending else asc(lowered_path)
+            ordered_path = desc(path_expression) if descending else asc(path_expression)
             primary = ordered_path.nulls_last()
         return [primary, asc(func.lower(Beer.name)), asc(InventoryItem.id)]
 
@@ -319,7 +412,17 @@ class InventoryService:
         *,
         include_metadata: bool,
     ) -> InventoryItemResponse:
-        item, beer, brewery, style, location, source = row
+        item, beer, brewery, style, source, scoped_quantity = row
+        allocations = sorted(
+            (
+                InventoryAllocationResponse(
+                    location=locations[row.location_id], quantity=row.quantity
+                )
+                for row in item.allocations
+            ),
+            key=lambda row: (row.location.path.casefold(), row.location.id),
+        )
+        allocated = sum(row.quantity for row in allocations)
         metadata = None
         if include_metadata and item.source_payload_json:
             try:
@@ -353,7 +456,15 @@ class InventoryService:
             purchase_price=item.purchase_price,
             created_at_source=item.created_at_source,
             imported_at=item.imported_at,
-            location=locations.get(item.location_id) if item.location_id else None,
+            location=allocations[0].location if len(allocations) == 1 else None,
+            allocations=allocations,
+            allocated_quantity=allocated,
+            unallocated_quantity=item.quantity - allocated,
+            location_filtered_quantity=scoped_quantity,
+            allocation_method="manual"
+            if item.location_assignment_kind == "explicit"
+            else "automatic",
+            allocation_revision=item.allocation_revision,
             location_resolution_status=getattr(item, "location_resolution_status", "unresolved"),
             location_resolution_source=getattr(item, "location_resolution_source", None),
             location_resolution_detail=getattr(item, "location_resolution_detail", None),

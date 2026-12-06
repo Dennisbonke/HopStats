@@ -38,6 +38,7 @@ class LocationNodeResponse(BaseModel):
     ownership: str
     record_count: int
     total_units: int
+    unique_beers: int
     children: list["LocationNodeResponse"]
 
 

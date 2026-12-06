@@ -1,14 +1,16 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..models import Beer, InventoryItem, InventorySource
 from ..schemas.imports import NormalizedInventoryItem
 from .beer_matching import match_inventory_beer
 from .catalog import CatalogService, metadata_json
-from .location_resolution import LocationResolution, LocationResolver
+from .inventory_allocations import apply_allocations, begin_inventory_transaction
+from .location_resolution import LocationResolver, note_lines
 
 SOURCE_SYSTEM = "untappd_stash"
 SOURCE_NAME = "Untappd stash"
@@ -41,6 +43,8 @@ def upsert_inventory_snapshot(
             "inventory imports replace the complete Untappd stash snapshot; "
             "confirmation is required"
         )
+    # Serialize reconciliation with manual writes before reading the current snapshot.
+    begin_inventory_transaction(session, write=True)
     source = session.scalar(
         select(InventorySource).where(
             InventorySource.user_id == user_id,
@@ -64,7 +68,9 @@ def upsert_inventory_snapshot(
     existing_items = {
         item.source_item_id: item
         for item in session.scalars(
-            select(InventoryItem).where(InventoryItem.inventory_source_id == source.id)
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.inventory_source_id == source.id)
         ).all()
     }
     seen: set[str] = set()
@@ -86,18 +92,13 @@ def upsert_inventory_snapshot(
                 else catalog.beer(record.beer)
             )
         match_status, matched = match_inventory_beer(session, beer, user_id)
-        if (
+        preserve_manual = (
             existing is not None
             and existing.location_assignment_kind == "explicit"
-            and existing.location_id
-        ):
-            location_result = LocationResolution(
-                "resolved", existing.location_id, "manual", "Explicit assignment preserved."
-            )
-            assignment_kind = "explicit"
-        else:
-            location_result = resolver.resolve(record.notes)
-            assignment_kind = "automatic"
+            and existing.quantity == record.quantity
+            and [line.split() for line in note_lines(existing.notes)]
+            == [line.split() for line in note_lines(record.notes)]
+        )
         values = {
             "user_id": user_id,
             "inventory_source_id": source.id,
@@ -118,21 +119,23 @@ def upsert_inventory_snapshot(
             "best_before_suspicious": record.suspicious_best_before,
             "match_status": match_status,
             "matched_checkin_beer_id": matched.id if matched else None,
-            "location_id": location_result.location_id,
-            "location_resolution_status": location_result.status,
-            "location_resolution_source": location_result.source,
-            "location_resolution_detail": location_result.detail,
-            "location_assignment_kind": assignment_kind,
         }
         if existing is None:
-            session.add(InventoryItem(imported_at=datetime.now(UTC), **values))
+            item = InventoryItem(imported_at=datetime.now(UTC), **values)
+            apply_allocations(item, resolver.allocate(record.notes, record.quantity))
+            session.add(item)
             inserted += 1
         else:
             changed = any(getattr(existing, key) != value for key, value in values.items())
+            if not preserve_manual:
+                changed |= apply_allocations(
+                    existing, resolver.allocate(record.notes, record.quantity)
+                )
             if changed:
                 for key, value in values.items():
                     setattr(existing, key, value)
                 existing.imported_at = datetime.now(UTC)
+                existing.allocation_revision = uuid4().hex
                 updated += 1
             else:
                 unchanged += 1

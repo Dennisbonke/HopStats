@@ -1,4 +1,5 @@
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -17,6 +18,25 @@ def display_location(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(unicodedata.normalize("NFKC", value).split()).strip()
+
+
+def note_lines(notes: str | None) -> list[str]:
+    normalized = (notes or "").replace("\r\n", "\n").replace("\r", "\n")
+    return [trimmed for line in normalized.split("\n") if (trimmed := line.strip())]
+
+
+@dataclass(frozen=True)
+class AllocationResolution:
+    quantities: dict[int, int]
+    status: str
+    source: str | None
+    detail: str
+
+
+def allocation_status(total: int, allocated: int) -> str:
+    if not allocated:
+        return "unresolved"
+    return "resolved" if allocated == total else "partial"
 
 
 @dataclass(frozen=True)
@@ -48,6 +68,43 @@ class LocationResolver:
             self.alias_index.setdefault(normalize_location(alias.alias), set()).add(
                 alias.location_id
             )
+
+    def allocate(self, notes: str | None, quantity: int) -> AllocationResolution:
+        lines = note_lines(notes)
+        if len(lines) > 1:
+            results = [self.resolve(line) for line in lines]
+            evidence = [result for result in results if result.status != "unresolved"]
+            if evidence:
+                if len(lines) > quantity:
+                    return AllocationResolution(
+                        {}, "ambiguous", "line", "More note lines than imported units."
+                    )
+                quantities = dict(
+                    Counter(
+                        result.location_id for result in evidence if result.location_id is not None
+                    )
+                )
+                status = allocation_status(quantity, sum(quantities.values()))
+                return AllocationResolution(
+                    quantities,
+                    status if quantities else "ambiguous",
+                    "line",
+                    "Locations matched independently on separate note lines.",
+                )
+
+        # A whole-note alias or rule can still match prose without line-level evidence.
+        result = self.resolve(notes)
+        quantities = (
+            {result.location_id: quantity} if result.location_id is not None and quantity else {}
+        )
+        return AllocationResolution(
+            quantities,
+            result.status
+            if result.status == "ambiguous"
+            else allocation_status(quantity, sum(quantities.values())),
+            result.source,
+            result.detail,
+        )
 
     def resolve(self, notes: str | None) -> LocationResolution:
         if not notes or not notes.strip():

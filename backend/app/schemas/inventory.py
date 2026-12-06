@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
@@ -9,6 +9,24 @@ class LocationPathResponse(BaseModel):
     id: int
     name: str
     path: str
+
+
+class InventoryAllocationResponse(BaseModel):
+    location: LocationPathResponse
+    quantity: int
+
+
+class AllocationRevisionRequest(BaseModel):
+    revision: str
+
+
+class AllocationInput(BaseModel):
+    location_id: Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+    quantity: Annotated[int, Field(strict=True, gt=0)]
+
+
+class ReplaceAllocationsRequest(AllocationRevisionRequest):
+    allocations: list[AllocationInput]
 
 
 class InventoryItemResponse(BaseModel):
@@ -39,6 +57,12 @@ class InventoryItemResponse(BaseModel):
     created_at_source: datetime | None
     imported_at: datetime
     location: LocationPathResponse | None
+    allocations: list[InventoryAllocationResponse]
+    allocated_quantity: int
+    unallocated_quantity: int
+    location_filtered_quantity: int | None
+    allocation_method: Literal["automatic", "manual"]
+    allocation_revision: str
     location_resolution_status: str
     location_resolution_source: str | None
     location_resolution_detail: str | None
