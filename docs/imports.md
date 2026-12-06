@@ -160,8 +160,10 @@ Automatic entries are recalculated. A single resolved location line receives
 the entire imported quantity. When multiple note lines provide location
 evidence, each unambiguously matched line receives one unit, repeated locations
 are combined, and remaining units stay unallocated. More lines than units
-leave the entry ambiguous. Whole-note aliases and rules support free-form
-notes without structured location evidence. Matching uses the existing
+leave the entry ambiguous. A whole-note alias or rule can still match free-form
+notes when it agrees with the only recognized line and the other lines have no
+location evidence. When structured lines fit the imported quantity, partial
+allocations retain their unresolved units. Matching uses the existing
 canonical names, aliases, and configured rule priorities.
 
 An identical reimport or a change limited to line endings, whitespace within or

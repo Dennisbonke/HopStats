@@ -3,12 +3,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from test_locations import local_user_id, stash_csv, stash_row
 
 from backend.app.db import SessionLocal
-from backend.app.models import InventoryAllocation, User
+from backend.app.models import InventoryAllocation, InventoryItem, Location, User
 from backend.app.schemas.inventory import AllocationInput
 from backend.app.services.import_service import ImportService
 from backend.app.services.inventory import InventoryService
@@ -50,10 +50,23 @@ def storage(client):
 
 def test_structured_matching_matrix_and_legacy_rules(storage):
     parent, a, b, _ = storage
+    alias_notes = "Plastic bak HQ\nPurchased in June 2026"
+    rule_notes = "Plastic bak HQ\nSummer stock"
+    conflicting_notes = "Plastic bak HQ\nBack from the shop"
+    repeated_notes = "Plastic bak HQ\nPlastic bak HQ"
+    ambiguous_notes = "Cellar\nPurchased in June 2026"
+    multi_notes = "Old bin\nGuild doos juni 2026"
+    user_id = local_user_id()
     with SessionLocal() as session:
         service = LocationService(session)
-        service.create_location(local_user_id(), "Cellar", parent)
-        resolver = LocationResolver(session, local_user_id())
+        service.create_location(user_id, "Cellar", parent)
+        service.create_alias(user_id, a, alias_notes)
+        service.create_rule(user_id, a, rule_notes, "exact")
+        service.create_alias(user_id, b, conflicting_notes)
+        service.create_alias(user_id, a, repeated_notes)
+        service.create_alias(user_id, a, ambiguous_notes)
+        service.create_alias(user_id, b, multi_notes)
+        resolver = LocationResolver(session, user_id)
         cases = [
             (1, "Plastic bak HQ", {a: 1}, "resolved"),
             (3, "Old bin", {a: 3}, "resolved"),
@@ -75,6 +88,15 @@ def test_structured_matching_matrix_and_legacy_rules(storage):
             (2, "Cellar\nUnknown", {}, "ambiguous"),
             (2, "Old bin\nCellar", {a: 1}, "partial"),
             (3, "Bin: summer stock", {a: 3}, "resolved"),
+            (1, alias_notes, {a: 1}, "resolved"),
+            (2, alias_notes, {a: 1}, "partial"),
+            (1, rule_notes, {a: 1}, "resolved"),
+            (1, conflicting_notes, {}, "ambiguous"),
+            (1, repeated_notes, {}, "ambiguous"),
+            (1, ambiguous_notes, {}, "ambiguous"),
+            (1, multi_notes, {}, "ambiguous"),
+            (2, multi_notes, {a: 1, b: 1}, "resolved"),
+            (1, "Plastic bak HQ\nNo matching alias", {}, "ambiguous"),
             (3, "Packing list\narchive", {b: 3}, "resolved"),
             (2, "Old bin, Guild doos juni 2026", {}, "unresolved"),
             (2, "2x Old bin", {}, "unresolved"),
@@ -82,6 +104,71 @@ def test_structured_matching_matrix_and_legacy_rules(storage):
         for quantity, notes, expected, status in cases:
             result = resolver.allocate(notes, quantity)
             assert (result.quantities, result.status) == (expected, status), (quantity, notes)
+
+
+def test_allocation_ownership_and_database_cascades(client, storage):
+    _, a, b, c = storage
+    user_id = local_user_id()
+    run = ImportService().import_inventory(
+        user_id, "stash.csv", stash_csv(stash_row("owned", "Plastic bak HQ", "3")), True
+    )
+    assert run.status == "completed"
+    with SessionLocal() as session:
+        item_id = session.scalar(select(InventoryItem.id))
+        automatic = session.get(InventoryAllocation, (item_id, a))
+        assert (automatic.user_id, automatic.quantity) == (user_id, 3)
+
+        other = User(username="second-account")
+        session.add(other)
+        session.flush()
+        outside = LocationService(session).create_location(other.id, "Private shelf")
+        other_id, outside_id = other.id, outside.id
+        # Both FK directions must reject a write regardless of which owner is supplied.
+        for invalid_owner in (user_id, other_id):
+            with pytest.raises(IntegrityError, match="FOREIGN KEY"), session.begin_nested():
+                session.add(
+                    InventoryAllocation(
+                        inventory_item_id=item_id,
+                        location_id=outside_id,
+                        user_id=invalid_owner,
+                        quantity=1,
+                    )
+                )
+                session.flush()
+
+        automatic.quantity = 1
+        session.add_all(
+            InventoryAllocation(
+                inventory_item_id=item_id, location_id=location_id, user_id=user_id, quantity=1
+            )
+            for location_id in (b, c)
+        )
+        session.flush()
+        assert session.get(InventoryAllocation, (item_id, b)).user_id == user_id
+
+        # Core deletes bypass the ORM relationship so both cascades are tested in SQLite.
+        session.execute(delete(Location.__table__).where(Location.id == c))
+        assert session.scalars(
+            select(InventoryAllocation.location_id).order_by(InventoryAllocation.location_id)
+        ).all() == [a, b]
+        session.execute(delete(InventoryItem.__table__).where(InventoryItem.id == item_id))
+        assert session.scalars(select(InventoryAllocation.location_id)).all() == []
+
+
+def test_reconciliation_preserves_compatible_whole_note_alias(client, storage):
+    _, a, _, _ = storage
+    user_id = local_user_id()
+    notes = "Plastic bak HQ\nPurchased in June 2026"
+    ImportService().import_inventory(
+        user_id, "stash.csv", stash_csv(stash_row("descriptive", notes)), True
+    )
+    endpoint = "/api/v1/inventory"
+    assert client.get(endpoint).json()["items"][0]["location_resolution_status"] == "ambiguous"
+    assert client.post(f"/api/v1/locations/{a}/aliases", json={"alias": notes}).status_code == 201
+    item = client.get(endpoint).json()["items"][0]
+    assert item["location_resolution_status"] == "resolved"
+    assert allocations(item) == {"Plastic bak HQ": 1}
+    assert item["notes"] == notes
 
 
 def test_allocations_scoped_totals_edit_validation_and_reset(client, storage):
@@ -282,7 +369,8 @@ def test_migration_rematches_populated_inventory_and_refuses_lossy_downgrade(tmp
         )
         connection.exec_driver_sql(
             "INSERT INTO location_aliases (id, user_id, location_id, alias, normalized_alias) "
-            "VALUES (1, 1, 2, 'Shelf', 'shelf')"
+            "VALUES (1, 1, 2, 'Shelf', 'shelf'), (2, 1, 2, 'Box Purchased in June', "
+            "'box purchased in june')"
         )
         connection.exec_driver_sql(
             "INSERT INTO beers (id, name, created_at, updated_at) "
@@ -321,14 +409,22 @@ def test_migration_rematches_populated_inventory_and_refuses_lossy_downgrade(tmp
                     kind="automatic",
                     status="ambiguous",
                 ),
+                dict(
+                    id=5,
+                    notes="Box\nPurchased in June",
+                    quantity=1,
+                    location=2,
+                    kind="automatic",
+                    status="resolved",
+                ),
             ],
         )
     command.upgrade(config, "head")
     with engine.connect() as connection:
         assert connection.exec_driver_sql(
-            "SELECT inventory_item_id, location_id, quantity "
-            "FROM inventory_allocations ORDER BY 1, 2"
-        ).all() == [(1, 2, 2), (2, 2, 3), (3, 1, 1), (3, 2, 1)]
+            "SELECT inventory_item_id, user_id, location_id, quantity "
+            "FROM inventory_allocations ORDER BY 1, 3"
+        ).all() == [(1, 1, 2, 2), (2, 1, 2, 3), (3, 1, 1, 1), (3, 1, 2, 1), (5, 1, 2, 1)]
         assert connection.exec_driver_sql(
             "SELECT beer_id, notes, quantity, location_assignment_kind, location_resolution_status "
             "FROM inventory_items ORDER BY id"
@@ -337,13 +433,14 @@ def test_migration_rematches_populated_inventory_and_refuses_lossy_downgrade(tmp
             (1, "Shelf", 3, "automatic", "resolved"),
             (1, "Root\nShelf", 2, "automatic", "resolved"),
             (1, "Root\nShelf", 1, "automatic", "ambiguous"),
+            (1, "Box\nPurchased in June", 1, "automatic", "resolved"),
         ]
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
     with pytest.raises(RuntimeError, match="multi-location"):
         command.downgrade(config, previous)
     with engine.begin() as connection:
         assert (
-            connection.exec_driver_sql("SELECT count(*) FROM inventory_allocations").scalar() == 4
+            connection.exec_driver_sql("SELECT count(*) FROM inventory_allocations").scalar() == 5
         )
         connection.exec_driver_sql("DELETE FROM inventory_allocations WHERE inventory_item_id = 3")
     command.downgrade(config, previous)
@@ -355,5 +452,6 @@ def test_migration_rematches_populated_inventory_and_refuses_lossy_downgrade(tmp
             (2,),
             (None,),
             (None,),
+            (2,),
         ]
     engine.dispose()

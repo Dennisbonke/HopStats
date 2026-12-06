@@ -76,6 +76,18 @@ class LocationResolver:
             evidence = [result for result in results if result.status != "unresolved"]
             if evidence:
                 if len(lines) > quantity:
+                    # A whole-note match can explain descriptive lines when it
+                    # agrees with the only recognized line. Repeated and ambiguous
+                    # lines still count as independent evidence.
+                    if quantity > 0 and len(evidence) == 1 and evidence[0].location_id is not None:
+                        whole = self.resolve(notes, match_location_lines=False)
+                        if whole.location_id == evidence[0].location_id:
+                            return AllocationResolution(
+                                {whole.location_id: quantity},
+                                "resolved",
+                                whole.source,
+                                whole.detail,
+                            )
                     return AllocationResolution(
                         {}, "ambiguous", "line", "More note lines than imported units."
                     )
@@ -106,7 +118,9 @@ class LocationResolver:
             result.detail,
         )
 
-    def resolve(self, notes: str | None) -> LocationResolution:
+    def resolve(
+        self, notes: str | None, *, match_location_lines: bool = True
+    ) -> LocationResolution:
         if not notes or not notes.strip():
             return LocationResolution(
                 "unresolved", None, None, "No storage location was present in notes."
@@ -119,11 +133,14 @@ class LocationResolver:
         lines = [
             normalize_location(line) for line in notes.splitlines() if normalize_location(line)
         ]
-        line_candidates: set[int] = set()
-        for line in lines:
-            line_candidates.update(self._candidates(line))
-        if line_candidates:
-            return self._result(line_candidates, "line", "Exact normalized location line in notes.")
+        if match_location_lines:
+            line_candidates: set[int] = set()
+            for line in lines:
+                line_candidates.update(self._candidates(line))
+            if line_candidates:
+                return self._result(
+                    line_candidates, "line", "Exact normalized location line in notes."
+                )
 
         for rule in self.rules:
             if not self._rule_matches(rule, whole, lines):

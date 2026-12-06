@@ -98,7 +98,9 @@ changing IDs or inventory assignments.
 
 Alembic revision `013_inventory_allocations` replaces
 `inventory_items.location_id` with `inventory_allocations` and adds an allocation
-revision token to each inventory entry. It preserves inventory and location
+revision token to each inventory entry. Composite foreign keys require the
+entry and location on each allocation to belong to the same account. The
+migration preserves inventory and location
 identities, aliases, quantities, and the notes already in the database. It
 backfills valid explicit matches at their imported quantity and rematches
 automatic entries in bounded batches, including previously ambiguous entries.

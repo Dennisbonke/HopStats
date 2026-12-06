@@ -26,6 +26,7 @@ inventory = sa.table(
 allocations = sa.table(
     "inventory_allocations",
     sa.column("inventory_item_id"),
+    sa.column("user_id"),
     sa.column("location_id"),
     sa.column("quantity"),
 )
@@ -45,7 +46,7 @@ def upgrade():
     # Read legacy assignments before rebuilding the inventory table.
     connection.exec_driver_sql("""
         CREATE TEMP TABLE legacy_inventory_locations AS
-        SELECT i.id, i.location_id, i.quantity
+        SELECT i.id, i.user_id, i.location_id, i.quantity
         FROM inventory_items i
         JOIN locations l ON l.id = i.location_id AND l.user_id = i.user_id
         WHERE i.location_assignment_kind = 'explicit'
@@ -57,33 +58,35 @@ def upgrade():
         "inventory_items", table_args=(sa.CheckConstraint("quantity >= 0"),)
     ) as batch:
         batch.drop_column("location_id")
+        batch.create_unique_constraint("uq_inventory_items_id_user", ["id", "user_id"])
         batch.add_column(
             sa.Column("allocation_revision", sa.String(32), nullable=False, server_default="")
         )
 
     op.create_table(
         "inventory_allocations",
-        sa.Column(
-            "inventory_item_id",
-            sa.Integer(),
-            sa.ForeignKey("inventory_items.id", ondelete="CASCADE"),
-            primary_key=True,
-        ),
-        sa.Column(
-            "location_id",
-            sa.Integer(),
-            sa.ForeignKey("locations.id", ondelete="CASCADE"),
-            primary_key=True,
-        ),
+        sa.Column("inventory_item_id", sa.Integer(), primary_key=True),
+        sa.Column("location_id", sa.Integer(), primary_key=True),
+        sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("quantity", sa.Integer(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["inventory_item_id", "user_id"],
+            ["inventory_items.id", "inventory_items.user_id"],
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["location_id", "user_id"],
+            ["locations.id", "locations.user_id"],
+            ondelete="CASCADE",
+        ),
         sa.CheckConstraint("typeof(quantity) = 'integer' AND quantity > 0"),
     )
     op.create_index(
         "ix_inventory_allocations_location_id", "inventory_allocations", ["location_id"]
     )
     connection.exec_driver_sql("""
-        INSERT INTO inventory_allocations
-        SELECT id, location_id, quantity FROM legacy_inventory_locations
+        INSERT INTO inventory_allocations (inventory_item_id, user_id, location_id, quantity)
+        SELECT id, user_id, location_id, quantity FROM legacy_inventory_locations
     """)
     connection.exec_driver_sql("""
         UPDATE inventory_items SET location_assignment_kind = 'automatic'
@@ -125,7 +128,12 @@ def upgrade():
                     )
                 )
                 inserts.extend(
-                    dict(inventory_item_id=item_id, location_id=location_id, quantity=units)
+                    dict(
+                        inventory_item_id=item_id,
+                        user_id=user_id,
+                        location_id=location_id,
+                        quantity=units,
+                    )
                     for location_id, units in result.quantities.items()
                 )
             connection.execute(
@@ -140,6 +148,9 @@ def upgrade():
             )
             if inserts:
                 connection.execute(allocations.insert(), inserts)
+
+    if connection.exec_driver_sql("PRAGMA foreign_key_check(inventory_allocations)").first():
+        raise RuntimeError("Inventory backfill would create invalid allocation references.")
 
 
 def downgrade():
@@ -166,6 +177,7 @@ def downgrade():
     with op.batch_alter_table(
         "inventory_items", table_args=(sa.CheckConstraint("quantity >= 0"),)
     ) as batch:
+        batch.drop_constraint("uq_inventory_items_id_user", type_="unique")
         batch.drop_column("allocation_revision")
         batch.add_column(sa.Column("location_id", sa.Integer()))
         batch.create_foreign_key(

@@ -252,6 +252,7 @@ class InventoryItem(Base):
     __tablename__ = "inventory_items"
     __table_args__ = (
         UniqueConstraint("inventory_source_id", "source_item_id"),
+        UniqueConstraint("id", "user_id", name="uq_inventory_items_id_user"),
         CheckConstraint("quantity >= 0"),
         Index("ix_inventory_items_user_source", "user_id", "inventory_source_id"),
         Index(
@@ -307,13 +308,20 @@ class InventoryAllocation(Base):
     __table_args__ = (
         CheckConstraint("typeof(quantity) = 'integer' AND quantity > 0"),
         Index("ix_inventory_allocations_location_id", "location_id"),
+        ForeignKeyConstraint(
+            ["inventory_item_id", "user_id"],
+            ["inventory_items.id", "inventory_items.user_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "user_id"],
+            ["locations.id", "locations.user_id"],
+            ondelete="CASCADE",
+        ),
     )
-    inventory_item_id: Mapped[int] = mapped_column(
-        ForeignKey("inventory_items.id", ondelete="CASCADE"), primary_key=True
-    )
-    location_id: Mapped[int] = mapped_column(
-        ForeignKey("locations.id", ondelete="CASCADE"), primary_key=True
-    )
+    inventory_item_id: Mapped[int] = mapped_column(primary_key=True)
+    location_id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column()
     quantity: Mapped[int] = mapped_column(Integer)
 
 
