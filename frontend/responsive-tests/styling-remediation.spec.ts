@@ -3262,10 +3262,11 @@ test("Inventory shows a compact allocation summary and edits scoped stock", asyn
   await expect(cards.getByText("1 unit", { exact: true })).toBeVisible();
   await cards.getByRole("button", { name: "View record details" }).click();
   const dialog = page.getByRole("dialog", { name: "Allocated IPA" });
-  await expect(dialog.locator(".notes-block p")).toHaveJSProperty(
-    "textContent",
-    notes,
-  );
+  // The exact textContent check runs in the main world. Keep the dialog's
+  // aria-labelledby lookup in the utility world to avoid Playwright #43967.
+  await expect(
+    page.locator("dialog.inventory-dialog[open] .notes-block p"),
+  ).toHaveJSProperty("textContent", notes);
   await expect(
     dialog.getByRole("spinbutton", { name: `Quantity at ${a.path}` }),
   ).toHaveValue("1");
