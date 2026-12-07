@@ -10,12 +10,17 @@ async function noOverflow(page: Page) {
     ),
   ).toBeLessThanOrEqual(1);
 }
+const desktopTest = test;
+const touchTest = test.extend({ hasTouch: true });
+
 for (const viewport of [
   { width: 1440, height: 900, theme: "light" },
   { width: 390, height: 844, theme: "dark" },
   { width: 320, height: 740, theme: "light" },
   { width: 844, height: 390, theme: "dark" },
 ] as const) {
+  const mobile = viewport.width <= 700 || viewport.height < 500;
+  const test = mobile ? touchTest : desktopTest;
   test(`Styles catalogue and detail ${viewport.width}x${viewport.height}`, async ({
     page,
     apiErrors,
@@ -24,7 +29,6 @@ for (const viewport of [
     await page.emulateMedia({ colorScheme: viewport.theme });
     await stubStyles(page);
     await page.goto("/explore/styles");
-    const mobile = viewport.width <= 700 || viewport.height < 500;
     await expect(
       page.getByRole("link", { name: "Styles", exact: true }),
     ).toHaveAttribute("aria-current", "page");
@@ -97,37 +101,17 @@ for (const viewport of [
     });
     const plot = chart.locator('[data-chart-bucket="9"]');
     if (mobile) {
-      // Center the chart on short screens before tapping its hit-tested plot.
-      await chart.evaluate((element) =>
-        element.scrollIntoView({ block: "center" }),
-      );
-      await plot.evaluate(async (region) => {
+      // The bucket overlay is geometric only. Tap its midpoint with native
+      // touch input after the chart is in view.
+      await chart.evaluate(async (element) => {
+        element.scrollIntoView({ block: "center" });
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         );
-        const box = region.getBoundingClientRect();
-        const clientX = box.x + box.width / 2;
-        const clientY = box.y + box.height / 2;
-        const target = document.elementFromPoint(clientX, clientY);
-        if (
-          !target ||
-          !region.closest(".beer-rating-chart")?.contains(target)
-        ) {
-          throw new Error(
-            "The rating bucket center is outside the visible chart.",
-          );
-        }
-        const pointer = {
-          pointerType: "touch",
-          pointerId: 7,
-          isPrimary: true,
-          bubbles: true,
-          clientX,
-          clientY,
-        };
-        target.dispatchEvent(new PointerEvent("pointerdown", pointer));
-        target.dispatchEvent(new PointerEvent("pointerup", pointer));
       });
+      await expect(plot).toBeInViewport({ ratio: 0.9 });
+      const box = (await plot.boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     } else {
       await plot.scrollIntoViewIfNeeded();
       const box = (await plot.boundingBox())!;
