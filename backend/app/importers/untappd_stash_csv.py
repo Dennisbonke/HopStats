@@ -106,7 +106,7 @@ class UntappdStashCsvImporter:
                     ),
                     quantity=quantity(row, "quantity", row_number),
                     container=value(row, "container"),
-                    notes=value(row, "notes"),
+                    notes=row.get("notes") or None,
                     purchase_date=iso_date(row, "purchase_date", row_number),
                     bottled_date=iso_date(row, "bottled_date", row_number),
                     best_before=best_before,

@@ -4,6 +4,8 @@ export type LocationPath = {
   path: string;
 };
 
+export type AllocationInput = { location_id: number; quantity: number };
+
 export type InventoryItem = {
   id: number;
   source_item_id: string;
@@ -30,7 +32,14 @@ export type InventoryItem = {
   created_at_source: string | null;
   imported_at: string;
   location: LocationPath | null;
-  location_resolution_status: "resolved" | "unresolved" | "ambiguous" | string;
+  allocations: Array<{ location: LocationPath; quantity: number }>;
+  allocated_quantity: number;
+  unallocated_quantity: number;
+  location_filtered_quantity: number | null;
+  allocation_method: "automatic" | "manual";
+  allocation_revision: string;
+  location_resolution_status:
+    "resolved" | "unresolved" | "ambiguous" | "partial";
   location_resolution_source: string | null;
   location_resolution_detail: string | null;
   match_status: "external_id" | "exact" | "ambiguous" | "unmatched" | string;
@@ -75,4 +84,28 @@ export async function fetchInventoryStyles(): Promise<InventoryStyle[]> {
     throw new Error(`Unable to load inventory styles (${response.status})`);
   return (await response.json()) as InventoryStyle[];
 }
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
+
+export async function updateInventoryAllocations(
+  item: InventoryItem,
+  allocations?: AllocationInput[],
+): Promise<InventoryItem> {
+  const response = await apiFetch(
+    `/api/v1/inventory/${item.id}/allocations${allocations === undefined ? "/reset" : ""}`,
+    {
+      method: allocations === undefined ? "POST" : "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: item.allocation_revision, allocations }),
+    },
+  );
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(
+      response.status,
+      typeof body?.detail === "string"
+        ? body.detail
+        : "Unable to update storage allocations.",
+    );
+  }
+  return (await response.json()) as InventoryItem;
+}

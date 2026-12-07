@@ -6,6 +6,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import selectinload
 
 from backend.app.config import get_settings
 from backend.app.db import SessionLocal
@@ -193,21 +194,38 @@ def test_cycle_prevention_repeatable_seed_and_explicit_assignment(client):
         user_id, "stash.csv", stash_csv(stash_row("item-1", "Example alias")), True
     )
     with SessionLocal() as session:
-        item = session.scalar(select(InventoryItem).where(InventoryItem.source_item_id == "item-1"))
+        item = session.scalar(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.source_item_id == "item-1")
+        )
         shelf = session.scalar(select(Location).where(Location.name == "Shelf"))
-        item.location_id = shelf.id
-        item.location_assignment_kind = "explicit"
-        session.commit()
+        item_id, shelf_id = item.id, shelf.id
+    item = client.get(f"/api/v1/inventory/{item_id}").json()
+    assert (
+        client.put(
+            f"/api/v1/inventory/{item_id}/allocations",
+            json={
+                "revision": item["allocation_revision"],
+                "allocations": [{"location_id": shelf_id, "quantity": 1}],
+            },
+        ).status_code
+        == 200
+    )
     ImportService().import_inventory(
         user_id,
         "stash.csv",
-        stash_csv(stash_row("item-1", "now unrelated")),
+        stash_csv(stash_row("item-1", "Example alias")),
         True,
         allow_undated=True,
     )
     with SessionLocal() as session:
-        item = session.scalar(select(InventoryItem).where(InventoryItem.source_item_id == "item-1"))
-        assert item.location_id == shelf.id
+        item = session.scalar(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.source_item_id == "item-1")
+        )
+        assert [row.location_id for row in item.allocations] == [shelf_id]
         assert item.location_assignment_kind == "explicit"
         assert item.location_resolution_source == "manual"
 
@@ -218,8 +236,12 @@ def test_automatic_assignments_are_recomputed_and_cross_user_parents_are_rejecte
         user_id, "stash.csv", stash_csv(stash_row("item-1", "cellar stash")), True
     )
     with SessionLocal() as session:
-        item = session.scalar(select(InventoryItem).where(InventoryItem.source_item_id == "item-1"))
-        assert item.location_id == cellar_id
+        item = session.scalar(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.source_item_id == "item-1")
+        )
+        assert [row.location_id for row in item.allocations] == [cellar_id]
         assert item.location_assignment_kind == "automatic"
         assert LocationService(session).reconcile(user_id) == 0
         session.commit()
@@ -232,8 +254,12 @@ def test_automatic_assignments_are_recomputed_and_cross_user_parents_are_rejecte
         allow_undated=True,
     )
     with SessionLocal() as session:
-        item = session.scalar(select(InventoryItem).where(InventoryItem.source_item_id == "item-1"))
-        assert item.location_id is None
+        item = session.scalar(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.source_item_id == "item-1")
+        )
+        assert not item.allocations
         assert item.location_resolution_status == "unresolved"
         other = User(username="other")
         session.add(other)
@@ -274,8 +300,12 @@ def test_configuration_reconciliation_removes_only_obsolete_managed_definitions(
         True,
     )
     with SessionLocal() as session:
-        items = session.scalars(select(InventoryItem).order_by(InventoryItem.source_item_id)).all()
-        assert [item.location_id for item in items] == [1, 1]
+        items = session.scalars(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .order_by(InventoryItem.source_item_id)
+        ).all()
+        assert [row.location_id for item in items for row in item.allocations] == [1, 1]
 
     new_config = {
         "locations": [
@@ -319,8 +349,12 @@ def test_configuration_reconciliation_removes_only_obsolete_managed_definitions(
         session.commit()
 
     with SessionLocal() as session:
-        items = session.scalars(select(InventoryItem).order_by(InventoryItem.source_item_id)).all()
-        assert all(item.location_id is None for item in items)
+        items = session.scalars(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .order_by(InventoryItem.source_item_id)
+        ).all()
+        assert all(not item.allocations for item in items)
         resolver = LocationResolver(session, user_id)
         assert resolver.resolve("New alias").location_id == 1
         assert resolver.resolve("New box: summer stock").location_id == 1
@@ -383,13 +417,15 @@ def test_legacy_location_can_be_explicitly_transferred_without_changing_ids(clie
         child = session.get(Location, child_id)
         alias = session.get(LocationAlias, alias_id)
         item = session.scalar(
-            select(InventoryItem).where(InventoryItem.source_item_id == "legacy-item")
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .where(InventoryItem.source_item_id == "legacy-item")
         )
         assert root.managed_by_config is False
         assert child.managed_by_config is False
         assert alias.id == alias_id
         assert alias.managed_by_config is False
-        assert item.location_id == root_id
+        assert [row.location_id for row in item.allocations] == [root_id]
 
 
 def test_provenance_migration_preserves_populated_m5_location_ids(tmp_path):
@@ -504,8 +540,12 @@ def test_configuration_reload_removes_obsolete_managed_definitions_and_reconcile
         )
         assert session.get(LocationAlias, ui_alias_id) is not None
         assert session.get(LocationResolutionRule, ui_rule_id) is not None
-        items = session.scalars(select(InventoryItem).order_by(InventoryItem.source_item_id)).all()
-        assert all(item.location_id is None for item in items)
+        items = session.scalars(
+            select(InventoryItem)
+            .options(selectinload(InventoryItem.allocations))
+            .order_by(InventoryItem.source_item_id)
+        ).all()
+        assert all(not item.allocations for item in items)
 
 
 def test_private_location_config_has_explicit_owner_and_isolated_restart(

@@ -3,18 +3,32 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from ..api.auth import get_current_user
+from ..api.auth import get_current_user, require_csrf
 from ..db import get_db
 from ..models import User
-from ..schemas.inventory import InventoryItemResponse, InventoryListResponse, InventoryStyleResponse
-from ..services.inventory import InventoryFilterError, InventoryLocationNotFound, InventoryService
+from ..schemas.inventory import (
+    AllocationRevisionRequest,
+    InventoryItemResponse,
+    InventoryListResponse,
+    InventoryStyleResponse,
+    ReplaceAllocationsRequest,
+)
+from ..services.inventory import (
+    InventoryFilterError,
+    InventoryItemNotFound,
+    InventoryLocationNotFound,
+    InventoryService,
+    StaleAllocationRevision,
+)
 
 router = APIRouter(prefix="/api/v1/inventory", tags=["inventory"])
 
 
 def service_error(error: ValueError) -> HTTPException:
-    if isinstance(error, InventoryLocationNotFound):
+    if isinstance(error, (InventoryLocationNotFound, InventoryItemNotFound)):
         return HTTPException(status_code=404, detail=str(error))
+    if isinstance(error, StaleAllocationRevision):
+        return HTTPException(status_code=409, detail=str(error))
     return HTTPException(status_code=422, detail=str(error))
 
 
@@ -68,3 +82,43 @@ def inventory_detail(
     if item is None:
         raise HTTPException(status_code=404, detail="inventory item not found")
     return item
+
+
+@router.put(
+    "/{item_id}/allocations",
+    response_model=InventoryItemResponse,
+    dependencies=[Depends(get_current_user), Depends(require_csrf)],
+)
+def replace_allocations(
+    item_id: int,
+    payload: ReplaceAllocationsRequest,
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    return _update_allocations(session, user.id, item_id, payload, payload.allocations)
+
+
+@router.post(
+    "/{item_id}/allocations/reset",
+    response_model=InventoryItemResponse,
+    dependencies=[Depends(get_current_user), Depends(require_csrf)],
+)
+def reset_allocations(
+    item_id: int,
+    payload: AllocationRevisionRequest,
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+):
+    return _update_allocations(session, user.id, item_id, payload, None)
+
+
+def _update_allocations(session, user_id, item_id, payload, allocations):
+    try:
+        result = InventoryService(session).update_allocations(
+            user_id, item_id, payload.revision, allocations
+        )
+        session.commit()
+        return result
+    except (InventoryFilterError, InventoryItemNotFound, StaleAllocationRevision) as exc:
+        session.rollback()
+        raise service_error(exc) from exc

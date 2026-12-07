@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
@@ -16,7 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
 
@@ -251,14 +252,9 @@ class InventoryItem(Base):
     __tablename__ = "inventory_items"
     __table_args__ = (
         UniqueConstraint("inventory_source_id", "source_item_id"),
+        UniqueConstraint("id", "user_id", name="uq_inventory_items_id_user"),
         CheckConstraint("quantity >= 0"),
         Index("ix_inventory_items_user_source", "user_id", "inventory_source_id"),
-        Index(
-            "ix_inventory_items_user_source_location",
-            "user_id",
-            "inventory_source_id",
-            "location_id",
-        ),
         Index(
             "ix_inventory_items_user_source_match",
             "user_id",
@@ -269,17 +265,18 @@ class InventoryItem(Base):
             ["inventory_source_id", "user_id"],
             ["inventory_sources.id", "inventory_sources.user_id"],
         ),
-        ForeignKeyConstraint(
-            ["location_id", "user_id"],
-            ["locations.id", "locations.user_id"],
-        ),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     inventory_source_id: Mapped[int] = mapped_column(ForeignKey("inventory_sources.id"))
     source_item_id: Mapped[str] = mapped_column(String(100))
     beer_id: Mapped[int] = mapped_column(ForeignKey("beers.id"))
-    location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))
+    allocation_revision: Mapped[str] = mapped_column(
+        String(32), default=lambda: uuid4().hex, server_default=""
+    )
+    allocations: Mapped[list["InventoryAllocation"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, lazy="raise"
+    )
     location_resolution_status: Mapped[str] = mapped_column(
         String(20), default="unresolved", server_default="unresolved"
     )
@@ -304,6 +301,28 @@ class InventoryItem(Base):
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
     match_status: Mapped[str] = mapped_column(String(20), default="unmatched")
     matched_checkin_beer_id: Mapped[int | None] = mapped_column(ForeignKey("beers.id"))
+
+
+class InventoryAllocation(Base):
+    __tablename__ = "inventory_allocations"
+    __table_args__ = (
+        CheckConstraint("typeof(quantity) = 'integer' AND quantity > 0"),
+        Index("ix_inventory_allocations_location_id", "location_id"),
+        ForeignKeyConstraint(
+            ["inventory_item_id", "user_id"],
+            ["inventory_items.id", "inventory_items.user_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "user_id"],
+            ["locations.id", "locations.user_id"],
+            ondelete="CASCADE",
+        ),
+    )
+    inventory_item_id: Mapped[int] = mapped_column(primary_key=True)
+    location_id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column()
+    quantity: Mapped[int] = mapped_column(Integer)
 
 
 class ImportRun(Base):

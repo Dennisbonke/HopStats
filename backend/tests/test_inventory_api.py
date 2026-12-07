@@ -235,7 +235,7 @@ def test_inventory_api_grouped_pagination_keeps_complete_group_counts(client):
 
 def test_inventory_api_sorts_displayed_location_paths_and_paginates(client):
     from backend.app.db import SessionLocal
-    from backend.app.models import InventoryItem, Location
+    from backend.app.models import Location
 
     ImportService().import_inventory(
         local_user_id(),
@@ -258,15 +258,28 @@ def test_inventory_api_sorts_displayed_location_paths_and_paginates(client):
         beta_shelf = Location(user_id=user_id, parent_id=beta.id, name="Shelf")
         session.add_all([alpha_shelf, beta_shelf])
         session.flush()
-        assignments = {
-            "at-alpha-a": alpha_shelf.id,
-            "at-alpha-b": alpha_shelf.id,
-            "at-beta": beta_shelf.id,
-            "at-missing": None,
-        }
-        for record in session.query(InventoryItem).all():
-            record.location_id = assignments[record.source_item_id]
         session.commit()
+
+    assignments = {
+        "at-alpha-a": alpha_shelf.id,
+        "at-alpha-b": alpha_shelf.id,
+        "at-beta": beta_shelf.id,
+    }
+    for item in client.get("/api/v1/inventory").json()["items"]:
+        if item["source_item_id"] in assignments:
+            response = client.put(
+                f"/api/v1/inventory/{item['id']}/allocations",
+                json={
+                    "revision": item["allocation_revision"],
+                    "allocations": [
+                        {
+                            "location_id": assignments[item["source_item_id"]],
+                            "quantity": item["quantity"],
+                        }
+                    ],
+                },
+            )
+            assert response.status_code == 200
 
     def ids(sort: str, page: int, page_size: int):
         response = client.get(

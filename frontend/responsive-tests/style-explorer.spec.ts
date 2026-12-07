@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { beer } from "./landscape-beer-fixtures";
-import { style, stubStyles, test } from "./style-fixtures";
+import { brewery, style, stubStyles, test } from "./style-fixtures";
 async function noOverflow(page: Page) {
   expect(
     await page.evaluate(
@@ -96,25 +96,40 @@ for (const viewport of [
       name: "Personal check-in rating distribution",
     });
     const plot = chart.locator('[data-chart-bucket="9"]');
-    await plot.scrollIntoViewIfNeeded();
     if (mobile) {
+      // Center the chart on short screens before tapping its hit-tested plot.
+      await chart.evaluate((element) =>
+        element.scrollIntoView({ block: "center" }),
+      );
       await plot.evaluate(async (region) => {
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         );
         const box = region.getBoundingClientRect();
+        const clientX = box.x + box.width / 2;
+        const clientY = box.y + box.height / 2;
+        const target = document.elementFromPoint(clientX, clientY);
+        if (
+          !target ||
+          !region.closest(".beer-rating-chart")?.contains(target)
+        ) {
+          throw new Error(
+            "The rating bucket center is outside the visible chart.",
+          );
+        }
         const pointer = {
           pointerType: "touch",
           pointerId: 7,
           isPrimary: true,
           bubbles: true,
-          clientX: box.x + box.width / 2,
-          clientY: box.y + box.height / 2,
+          clientX,
+          clientY,
         };
-        region.dispatchEvent(new PointerEvent("pointerdown", pointer));
-        region.dispatchEvent(new PointerEvent("pointerup", pointer));
+        target.dispatchEvent(new PointerEvent("pointerdown", pointer));
+        target.dispatchEvent(new PointerEvent("pointerup", pointer));
       });
     } else {
+      await plot.scrollIntoViewIfNeeded();
       const box = (await plot.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     }
@@ -141,10 +156,14 @@ for (const viewport of [
     await page
       .getByRole("link", { name: "← Back to style", exact: true })
       .click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: style.name, exact: true }),
+    ).toBeVisible();
     await page
       .getByRole("link", { name: "← Back to styles", exact: true })
       .click();
     await expect(page).toHaveURL(/min_breweries=0.*search=Imperial/);
+    await expect(first).toBeVisible();
     expect(apiErrors).toEqual([]);
   });
 }
@@ -155,6 +174,13 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await stubStyles(page);
+  const names = {
+    styles: style.name,
+    beers: beer.name,
+    breweries: brewery.name,
+  };
+  const detailHeading = (entity: keyof typeof names) =>
+    page.getByRole("heading", { level: 1, name: names[entity], exact: true });
   for (const [origin, destination] of [
     ["styles", "breweries"],
     ["beers", "styles"],
@@ -167,7 +193,7 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
     await page.evaluate(() => window.scrollTo(0, 180));
     const saved = await page.evaluate(() => window.scrollY);
     await first.click();
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(detailHeading(origin)).toBeVisible();
     const cross =
       origin === "styles"
         ? page.getByRole("link", {
@@ -182,18 +208,22 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
             });
     await cross.click();
     await expect(page).toHaveURL(new RegExp(`/explore/${destination}/`));
+    await expect(detailHeading(destination)).toBeVisible();
     await page.reload();
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(detailHeading(destination)).toBeVisible();
     await page.locator(".beer-detail-back").first().click();
-    await expect(page.locator("h1")).toBeVisible();
+    await expect(detailHeading(origin)).toBeVisible();
     await page.locator(".beer-detail-back").first().click();
     await expect(page).toHaveURL(url);
+    await expect(first).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => window.scrollY))
       .toBeCloseTo(saved, 0);
     await page.goBack();
+    await expect(detailHeading(origin)).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(url);
+    await expect(first).toBeVisible();
     // A catalogue shortcut creates a fresh SPA history entry; same-URL goto is a reload.
     await page.getByRole("link", { name: "Styles", exact: true }).click();
     await expect(page).toHaveURL("/explore/styles");

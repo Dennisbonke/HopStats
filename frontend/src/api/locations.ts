@@ -33,6 +33,7 @@ export type LocationNode = {
   ownership?: "configuration" | "database" | "unknown";
   record_count: number;
   total_units: number;
+  unique_beers?: number;
   children: LocationNode[];
 };
 
