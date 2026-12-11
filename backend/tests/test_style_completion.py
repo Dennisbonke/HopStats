@@ -93,6 +93,7 @@ def response(client, endpoint):
 
 
 def test_no_catalogue_and_authentication(client, catalogue, monkeypatch, caplog):
+    assert not response(client, "summary")["available"]
     path, _ = catalogue
     path.write_text('{"schema_version":2}')
     monkeypatch.setattr(style_catalogue, "BUNDLED_CATALOGUE", path)

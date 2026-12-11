@@ -1,15 +1,75 @@
 # Style Completion
 
 M11.5.1 adds the Completion view under **Explorer → Styles**, dedicated reference
-tables, and read-only APIs. A verified production catalogue is still required.
-Until one is installed, Completion reports unavailable and displays no totals.
-Synthetic catalogues are confined to tests.
+tables, and read-only APIs. Release `2026-12-11.1` bundles 1,450 current
+Untappd styles. The approved HopStats baseline includes 282 eligible styles,
+of which 14 are cider and 10 are mead. The remaining 1,168 definitions are
+kept so check-ins can resolve to excluded styles in diagnostics. If a
+deployment has no valid catalogue, Completion reports unavailable and
+displays no totals. Synthetic catalogues are confined to tests.
+
+## Initial catalogue and eligibility
+
+The approved candidate records the [Untappd Top Rated style selector](https://untappd.com/beer/top_rated)
+as the source of the current style names and IDs. The snapshot date is
+2026-12-11. Its reported source SHA-256 is
+`70a7e413ba573854f9e548649c367408096a2fba31181223f2a9469e8b4e3f8f`.
+The release retains the numeric IDs as decimal strings and preserves the
+canonical names. The source hash identifies the candidate's source snapshot.
+The bundle carries a separate content checksum.
+
+The Top Rated selector establishes which current identities were observed.
+The candidate reconstructed legacy membership from a
+[January 2026 comparison](https://www.reddit.com/r/Untappd/comments/1qeo9zj/the_new_legacy_styles_just_went_live/)
+and later changes. The 282-style denominator is the approved HopStats baseline
+for this release. Untappd has not independently confirmed the full membership
+of that reconstruction. In particular, `Non-Alcoholic - Malt Soda / Fassbrause`
+(Untappd ID `1007`) is an explicit inclusion decision recorded on its definition.
+A later release can correct membership if stronger evidence becomes available.
+
+Existing Style Explorer and Inventory group by observed style ID. Completion
+families are explicit HopStats presentation groups, with 67 families in this
+release. The review retained familiar candidate groupings such as IPA, Porter,
+Cider and Mead. It consolidated the standalone Belgian and Scottish ale labels,
+put Ukrainian Golden Ale with Blonde / Golden Ale, Rauchbier with Smoked Beer,
+and Winter Warmer with Winter Ale. These assignments and the beverage category
+filters are independent of eligibility and carry no claim of an official family
+taxonomy.
+
+### Historical retirement candidates
+
+The candidate recorded the following 19 names as possible retirements. Their
+external IDs and retirement dates were unavailable. They are retained here as
+historical evidence pending verification. They do not appear in the runtime
+matching catalogue or in the completion denominator. The candidate supplied
+one earlier name, which is recorded without creating an alias.
+
+| Candidate name | Historical name supplied |
+| --- | --- |
+| Gluten-Free | |
+| IPA - Australian | |
+| Non-Alcoholic - Bitter | |
+| Non-Alcoholic - Blonde / Golden Ale | |
+| Non-Alcoholic - Brown Ale | |
+| Non-Alcoholic - Cider / Perry | |
+| Non-Alcoholic - Farmhouse Ale | |
+| Non-Alcoholic - Festbier / Märzen | |
+| Non-Alcoholic - Fruit Beer | |
+| Non-Alcoholic - IPA | |
+| Non-Alcoholic - Lager | |
+| Non-Alcoholic - Mead | |
+| Non-Alcoholic - Pale Ale | |
+| Non-Alcoholic - Porter / Stout | |
+| Non-Alcoholic - Red Ale | |
+| Non-Alcoholic - Shandy / Radler | |
+| Non-Alcoholic - Sour | |
+| Non-Alcoholic - Wheat | |
+| Non-Alcoholic - Other Beer | Non-Alcoholic - Other |
 
 ## Preparing a bundled release
 
-1. Verify the complete Untappd legacy style catalogue and its classifications.
-   For the initial release, use a reference verified no earlier than early
-   October 2026. Preserve evidence for the source, eligibility, identifiers,
+1. Verify the current style catalogue and review its eligibility
+   classifications. Preserve evidence for the source, eligibility, identifiers,
    families and aliases in the data PR.
 2. Add or replace `backend/app/data/style_catalogue.json`. Release images already
    include the backend directory. There is no runtime download or upload.
@@ -28,12 +88,12 @@ Synthetic catalogues are confined to tests.
 | `styles[].external_id` | Optional verified Untappd **style** identifier as a string. Once recorded, it remains reserved for that identity. An older revision without an identifier retains that historical definition. |
 | `styles[].name` and `aliases` | Canonical display name and an array of verified alternative names. Canonical and alias names share one normalized namespace across all definitions. |
 | `styles[].family` | Explicit family label. Required for eligible styles. Use JSON null for an excluded definition without a verified family. Use the same spelling throughout a release. |
-| `styles[].category` | Verified beverage category as a lower-case label in the same form as `key`, for example `beer`, `cider` or `mead`. |
+| `styles[].category` | Beverage category for filtering, recorded as a lower-case label in the same form as `key`, for example `beer`, `cider` or `mead`. |
 | `styles[].classification` and `eligible` | `legacy`, `non_legacy` or `unknown`, and an explicit JSON boolean. All active verified legacy styles are eligible. Non-legacy and unknown classifications are ineligible. |
 | `styles[].status` | `active` or `retired`. A retired style is ineligible unless the authoritative source confirms that it remains eligible. In that case supply `eligibility_evidence` describing the specific evidence and keep the classification `legacy`. |
 
-Eligibility includes verified legacy beer, cider, mead and any other verified
-legacy style. Non-legacy beverages such as RTDs, wine and whisky are excluded.
+Eligibility follows the reviewed legacy roster, which includes beer, cider,
+mead and other styles. Non-legacy RTDs, wine and spirits are excluded.
 Keep authoritative excluded and retired definitions where available so the
 tracker can distinguish them from unmapped observations. The validator checks
 structure and internal consistency. Verification of source completeness and
