@@ -23,8 +23,15 @@ from ..schemas.explore import (
     ExploreStyleQuery,
     PositiveId,
 )
+from ..schemas.style_completion import (
+    CompletionUnavailable,
+    StyleCompletionDiagnostics,
+    StyleCompletionListing,
+    StyleCompletionSummary,
+)
 from ..services.breweries import BreweryExplorer
 from ..services.explore import ExploreService
+from ..services.style_completion import completion_snapshot
 from ..services.styles import StyleExplorer
 
 router = APIRouter(prefix="/api/v1/explore", tags=["explore"])
@@ -133,3 +140,27 @@ def style_detail(
     user: Annotated[User, Depends(get_current_user)],
 ):
     return StyleExplorer(session).detail(user.id, style_id)
+
+
+@router.get("/style-completion/summary")
+def style_completion_summary(
+    session: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends(get_current_user)]
+) -> StyleCompletionSummary | CompletionUnavailable:
+    snapshot = completion_snapshot(session, user.id)
+    return snapshot.summary() if snapshot else CompletionUnavailable()
+
+
+@router.get("/style-completion/styles")
+def style_completion_styles(
+    session: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends(get_current_user)]
+) -> StyleCompletionListing | CompletionUnavailable:
+    snapshot = completion_snapshot(session, user.id)
+    return snapshot.listing() if snapshot else CompletionUnavailable()
+
+
+@router.get("/style-completion/diagnostics")
+def style_completion_diagnostics(
+    session: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends(get_current_user)]
+) -> StyleCompletionDiagnostics | CompletionUnavailable:
+    snapshot = completion_snapshot(session, user.id)
+    return snapshot.diagnostic_listing() if snapshot else CompletionUnavailable()

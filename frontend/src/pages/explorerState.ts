@@ -90,7 +90,7 @@ export function readFilters(params: URLSearchParams): Filters {
   const filters = emptyFilters();
   for (const key of FILTER_KEYS) {
     if (key === "brewery_id" || key === "style_id") {
-      filters[key] = [
+      const ids = [
         ...new Set(
           params
             .getAll(key)
@@ -98,7 +98,8 @@ export function readFilters(params: URLSearchParams): Filters {
               (v) => /^[1-9]\d*$/.test(v) && Number.isSafeInteger(Number(v)),
             ),
         ),
-      ].slice(0, 100);
+      ];
+      filters[key] = key === "brewery_id" ? ids.slice(0, 100) : ids;
     } else {
       const value = params.get(key) ?? "";
       if (key.includes("tried")) {

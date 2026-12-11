@@ -31,6 +31,7 @@ from .services.locations import (
     load_location_config,
     seed_location_config,
 )
+from .services.style_catalogue import install_bundled_catalogue
 
 
 def _location_config_owner_id(session: Session, settings) -> int:
@@ -67,6 +68,8 @@ def _location_config_owner_id(session: Session, settings) -> int:
 def initialize_database() -> None:
     settings = get_settings()
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    # Embedded migrations should preserve the application's logging configuration.
+    config.attributes["configure_logging"] = False
     config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
     command.upgrade(config, "head")
     from .db import SessionLocal
@@ -79,6 +82,9 @@ def initialize_database() -> None:
             session.flush()
             LocationService(session).reconcile(user_id)
             session.commit()
+
+    with SessionLocal() as session:
+        install_bundled_catalogue(session)
 
 
 @asynccontextmanager

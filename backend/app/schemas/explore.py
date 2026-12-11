@@ -73,7 +73,7 @@ class ExploreBeerQuery(BaseModel):
     page: int = Field(default=1, ge=1, le=2147483647)
     page_size: int = Field(default=25, ge=1, le=100)
     brewery_id: list[PositiveId] = Field(default_factory=list, max_length=100)
-    style_id: list[PositiveId] = Field(default_factory=list, max_length=100)
+    style_id: list[PositiveId] = Field(default_factory=list)
     abv_min: Decimal | None = Field(
         default=None, ge=0, multiple_of=Decimal("0.01"), allow_inf_nan=False
     )

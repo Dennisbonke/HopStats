@@ -183,13 +183,19 @@ export default function ExplorerBeers() {
       ["styles", selectedStyleIds, styleNames],
     ] as const) {
       if (!ids) continue;
-      const params = new URLSearchParams({ limit: "100" });
-      ids.split(",").forEach((id) => params.append("selected_id", id));
-      fetchExploreOptions(category, params)
-        .then((result) => {
-          if (!cancelled) receive(result.items);
-        })
-        .catch(() => {});
+      const selected = ids.split(",");
+      // A completion link can select more styles than the filter picker can add.
+      for (let start = 0; start < selected.length; start += 100) {
+        const params = new URLSearchParams({ limit: "100" });
+        selected
+          .slice(start, start + 100)
+          .forEach((id) => params.append("selected_id", id));
+        fetchExploreOptions(category, params)
+          .then((result) => {
+            if (!cancelled) receive(result.items);
+          })
+          .catch(() => {});
+      }
     }
     return () => {
       cancelled = true;

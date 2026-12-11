@@ -3,16 +3,13 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..db import begin_sqlite_transaction
 from ..models import InventoryAllocation, InventoryItem
 from .location_resolution import AllocationResolution, allocation_status
 
 
 def begin_inventory_transaction(session: Session, *, write: bool = False) -> None:
-    # sqlite3's legacy transaction mode does not start a transaction for SELECT.
-    # Fetch related rows from one snapshot or acquire the write lock before reading.
-    connection = session.connection()
-    if not connection.connection.driver_connection.in_transaction:
-        connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+    begin_sqlite_transaction(session, write=write)
 
 
 def allocated_quantity():

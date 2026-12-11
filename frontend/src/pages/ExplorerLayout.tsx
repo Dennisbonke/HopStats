@@ -24,6 +24,18 @@ export default function ExplorerLayout() {
         <NavLink to="/explore/breweries">Breweries</NavLink>
         <NavLink to="/explore/styles">Styles</NavLink>
       </nav>
+      {["/explore/styles", "/explore/styles/completion"].includes(
+        location.pathname,
+      ) && (
+        <nav className="explorer-tabs" aria-label="Styles views">
+          <NavLink to="/explore/styles" end>
+            Catalogue
+          </NavLink>
+          <NavLink to="/explore/styles/completion" end>
+            Completion
+          </NavLink>
+        </nav>
+      )}
       <Outlet />
     </div>
   );

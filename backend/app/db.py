@@ -52,5 +52,12 @@ def get_db() -> Generator[Session, None, None]:
         yield session
 
 
+def begin_sqlite_transaction(session: Session, *, write: bool = False) -> None:
+    # sqlite3's legacy transaction mode does not start a transaction for SELECT.
+    connection = session.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+
+
 def check_database(session: Session) -> None:
     session.execute(text("SELECT 1"))
