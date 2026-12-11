@@ -20,10 +20,15 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
     .route(path, (route) => route.fulfill({ json: completionFixture }));
   await page.route(path, (route) => route.fulfill({ json: completionFixture }));
 
-  await page.route(
-    (url) =>
-      url.pathname === "/api/v1/explore/style-completion/inventory/beers",
-    (route) => route.fulfill({ json: inventoryBeerFixture }),
+  const inventoryPath =
+    /\/api\/v1\/explore\/style-completion\/inventory\/beers\?/;
+  await page
+    .context()
+    .route(inventoryPath, (route) =>
+      route.fulfill({ json: inventoryBeerFixture }),
+    );
+  await page.route(inventoryPath, (route) =>
+    route.fulfill({ json: inventoryBeerFixture }),
   );
 
   await page.goto("/explore/styles");
@@ -97,6 +102,7 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
     page.getByRole("link", { name: "Orchard reserve" }),
   ).toBeVisible();
   expect((await layout()).overflow).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 320, height: 740 });
   await views.getByRole("link", { name: "Catalogue" }).click();
   await expect(page).toHaveURL(/\/explore\/styles$/);
   await expect(page.locator(".explorer-beer-cards")).toBeVisible();
