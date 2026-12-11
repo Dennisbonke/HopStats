@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { completionFixtures, longStyleName } from "./style-completion-fixtures";
+import { completionFixture, longStyleName } from "./style-completion-fixtures";
 import { stubStyles, test } from "./style-fixtures";
 
 test("Style completion navigation, keyboard controls and narrow layout in both themes", async ({
@@ -9,11 +9,11 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
   await page.setViewportSize({ width: 320, height: 740 });
   await page.emulateMedia({ colorScheme: "light" });
   await stubStyles(page);
-  for (const [endpoint, json] of Object.entries(completionFixtures)) {
-    const path = `**/api/v1/explore/style-completion/${endpoint}`;
-    await page.context().route(path, (route) => route.fulfill({ json }));
-    await page.route(path, (route) => route.fulfill({ json }));
-  }
+  const path = "**/api/v1/explore/style-completion";
+  await page
+    .context()
+    .route(path, (route) => route.fulfill({ json: completionFixture }));
+  await page.route(path, (route) => route.fulfill({ json: completionFixture }));
 
   await page.goto("/explore/styles");
   const views = page.getByRole("navigation", { name: "Styles views" });

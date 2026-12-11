@@ -1,8 +1,9 @@
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_serializer, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_serializer, model_validator
 
 
 class ExploreEntity(BaseModel):
@@ -67,13 +68,26 @@ ExploreBeerSort = Literal[
 PositiveId = Annotated[int, Field(gt=0, le=9223372036854775807)]
 
 
+def _validate_style_filter_id(value):
+    if isinstance(value, str) and not re.fullmatch(r"[1-9][0-9]{0,18}", value):
+        raise ValueError("Style IDs must be positive decimal integers")
+    return value
+
+
+StyleFilterId = Annotated[PositiveId, BeforeValidator(_validate_style_filter_id)]
+MAX_BEER_STYLE_IDS = 150
+
+
 class ExploreBeerQuery(BaseModel):
     search: str | None = Field(default=None, max_length=200)
     sort: ExploreBeerSort = "last_tried_desc"
     page: int = Field(default=1, ge=1, le=2147483647)
     page_size: int = Field(default=25, ge=1, le=100)
     brewery_id: list[PositiveId] = Field(default_factory=list, max_length=100)
-    style_id: list[PositiveId] = Field(default_factory=list)
+    style_id: list[StyleFilterId] = Field(default_factory=list, max_length=MAX_BEER_STYLE_IDS)
+    reference_style: str | None = Field(
+        default=None, max_length=100, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"
+    )
     abv_min: Decimal | None = Field(
         default=None, ge=0, multiple_of=Decimal("0.01"), allow_inf_nan=False
     )

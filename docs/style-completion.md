@@ -162,13 +162,22 @@ reference identity. Each beer has one observed style, so these observed
 groups contain disjoint beer sets. No completion flags or observed-to-reference
 mappings are stored.
 
-The authenticated endpoints under `/api/v1/explore/style-completion` are
-`/summary` for overall and family counts and compact diagnostics, `/styles`
-for all eligible styles and their personal history, and `/diagnostics` for the
-account's affected observations. Available responses include the catalogue
-version, checksum, source and verification date. The Completion view compares
-revision identities before combining responses. Search, filters and sorting
-run locally. Overall and family progress always uses the complete catalogue.
+The Completion view uses the authenticated, read-only
+`GET /api/v1/explore/style-completion` endpoint. An available response contains
+`available: true`, `catalogue` (version, checksum, source and verification date),
+`summary` (overall and family counts and compact diagnostics), `styles` (all
+eligible styles and their personal history), and `diagnostics` (affected
+observations). Without a valid catalogue it returns the same explicit
+unavailable state as the individual endpoints.
+
+The endpoint reads the catalogue and the signed-in account's check-ins in one
+SQLite read transaction and aggregates them once. A concurrent import may be
+visible on the next request. It cannot change only part of the current
+response. The individual `/summary`, `/styles`, and `/diagnostics` endpoints
+remain available. Separately requested responses each have their own snapshot.
+
+Search, filters and sorting run locally. Overall and family progress always
+uses the complete catalogue.
 Discovery sorts oldest first and last check-in sorts newest first. Missing dates
 sort last, with style name and canonical key as tie breakers.
 
@@ -177,3 +186,28 @@ verified excluded style, a retired style, unverified eligibility and missing
 style metadata. Counts represent distinct checked-in beers and check-ins
 belonging to the signed-in account. Diagnostic observations are outside the
 eligible completion totals.
+
+
+## Beer Explorer completion links
+
+Beer Explorer accepts up to 150 repeated `style_id` parameters. Each must be
+a positive decimal ID within SQLite's signed 64-bit range. The API counts raw
+entries against the cap, including duplicates, then deduplicates before
+querying. Invalid and oversized lists return HTTP 422. The UI explains the
+problem and offers to clear the style IDs before loading results. The separate
+100-ID brewery limit still applies.
+
+The 150-ID limit allows existing completion links above 100. At 19 digits per
+ID, the style portion of the URL takes up to about 4.35 KB before other filters.
+The 150 style IDs, 100 brewery IDs, and scalar filters fit comfortably within
+a 999-variable SQLite parameter budget. Selected-name lookups take at most
+two 100-ID requests. Reverse proxies may impose their own total URL limits.
+
+Completion links that exceed this limit or contain IDs beyond the browser’s
+exact integer range use the shorter `reference_style` parameter with a
+canonical key. Beer Explorer matches the active eligible
+reference definition's canonical name and verified aliases using the same
+normalization as Completion. It filters the signed-in account's beer history
+without encoding or binding every observed ID. A saved key follows the active
+catalogue and returns HTTP 404 if the key no longer identifies an eligible
+style. When combined with an explicit style ID filter, both filters apply.

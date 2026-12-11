@@ -9,9 +9,9 @@ from backend.app import db
 from backend.app.models import ReferenceStyleRevision, StyleCatalogueVersion
 from backend.app.services.style_catalogue import (
     BUNDLED_CATALOGUE,
-    normalize_style_name,
     read_catalogue,
 )
+from backend.app.style_names import normalize_style_name
 from backend.tests.test_explore_api import _beer, _checkin, _user_id
 from backend.tests.test_style_completion import response
 

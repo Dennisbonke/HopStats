@@ -23,9 +23,12 @@ export function selectedSort(value: string | null): ExploreSort {
     ? (value as ExploreSort)
     : DEFAULT_SORT;
 }
+export const MAX_BEER_STYLE_IDS = 150;
+export const EXPLORER_OPTION_BATCH_SIZE = 100;
 export const FILTER_KEYS = [
   "brewery_id",
   "style_id",
+  "reference_style",
   "abv_min",
   "abv_max",
   "rating_min",
@@ -38,6 +41,7 @@ export const FILTER_KEYS = [
 export type Filters = {
   brewery_id: string[];
   style_id: string[];
+  reference_style: string;
   abv_min: string;
   abv_max: string;
   rating_min: string;
@@ -50,6 +54,7 @@ export type Filters = {
 export const emptyFilters = (): Filters => ({
   brewery_id: [],
   style_id: [],
+  reference_style: "",
   abv_min: "",
   abv_max: "",
   rating_min: "",
@@ -86,10 +91,35 @@ export function validThreshold(value: string, rating = false): boolean {
   const trailing = (whole + fraction).length - digits.length;
   return fraction.length - Number(match[2] || 0) - trailing <= 2;
 }
+export function readStyleIdFilter(params: URLSearchParams) {
+  const values = params.getAll("style_id");
+  if (values.length > MAX_BEER_STYLE_IDS)
+    return {
+      ids: [],
+      error: `Select at most ${MAX_BEER_STYLE_IDS} style IDs.`,
+    };
+  const maxId = "9223372036854775807";
+  if (
+    values.some(
+      (id) =>
+        /[^0-9]/.test(id) ||
+        !/^[1-9]/.test(id) ||
+        id.length > maxId.length ||
+        (id.length === maxId.length && id > maxId),
+    )
+  )
+    return { ids: [], error: "The link contains an invalid style ID." };
+  return { ids: [...new Set(values)], error: null };
+}
+
 export function readFilters(params: URLSearchParams): Filters {
   const filters = emptyFilters();
   for (const key of FILTER_KEYS) {
-    if (key === "brewery_id" || key === "style_id") {
+    if (key === "style_id") {
+      filters.style_id = readStyleIdFilter(params).ids;
+    } else if (key === "reference_style") {
+      filters.reference_style = params.get(key) ?? "";
+    } else if (key === "brewery_id") {
       const ids = [
         ...new Set(
           params
@@ -99,7 +129,7 @@ export function readFilters(params: URLSearchParams): Filters {
             ),
         ),
       ];
-      filters[key] = key === "brewery_id" ? ids.slice(0, 100) : ids;
+      filters.brewery_id = ids.slice(0, 100);
     } else {
       const value = params.get(key) ?? "";
       if (key.includes("tried")) {
@@ -143,7 +173,12 @@ export function sameFilters(left: Filters, right: Filters): boolean {
       const b = new Set(right[key]);
       return a.size === b.size && [...a].every((id) => b.has(id));
     }
-    if (key.includes("tried") || !left[key] || !right[key])
+    if (
+      key === "reference_style" ||
+      key.includes("tried") ||
+      !left[key] ||
+      !right[key]
+    )
       return left[key] === right[key];
     return Number(left[key]) === Number(right[key]);
   });
@@ -151,7 +186,7 @@ export function sameFilters(left: Filters, right: Filters): boolean {
 export function activeGroups(f: Filters): number {
   return [
     f.brewery_id.length,
-    f.style_id.length,
+    f.style_id.length || f.reference_style,
     f.abv_min || f.abv_max,
     f.rating_min || f.rating_max,
     f.first_tried_from || f.first_tried_to,

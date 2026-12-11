@@ -1,5 +1,4 @@
 import type {
-  CompletionPayloads,
   CompletionResponse,
   CompletionStyle,
 } from "../src/api/styleCompletion";
@@ -25,10 +24,10 @@ const catalogue = {
   verified_at: "2026-01-14",
 };
 
-export const completionFixtures = {
+export const completionFixture = {
+  available: true,
+  catalogue,
   summary: {
-    available: true,
-    catalogue,
     eligible: 4,
     completed: 2,
     missing: 2,
@@ -39,67 +38,57 @@ export const completionFixtures = {
     ],
     diagnostics: { unmapped: { unique_beer_count: 1, checkin_count: 2 } },
   },
-  styles: {
-    available: true,
-    catalogue,
-    styles: [
-      {
-        ...missing,
-        key: "amber",
-        name: "Amber Ale",
-        family: "Ales",
-        category: "beer",
-        completed: true,
-        aliases: ["Old Amber"],
-        observed_style_ids: [1, 2],
-        unique_beer_count: 2,
-        checkin_count: 2,
-        first_checked_in_at: "2026-11-01T10:00:00Z",
-        last_checked_in_at: "2026-11-05T10:00:00Z",
-      },
-      {
-        ...missing,
-        key: "black",
-        name: "Black Ale",
-        family: "Ales",
-        category: "beer",
-        completed: true,
-        observed_style_ids: [3],
-        unique_beer_count: 2,
-        checkin_count: 4,
-        first_checked_in_at: "2026-11-02T10:00:00Z",
-        last_checked_in_at: "2026-11-06T10:00:00Z",
-      },
-      {
-        ...missing,
-        key: "long",
-        name: longStyleName,
-        family: "Ales",
-        category: "beer",
-      },
-      {
-        ...missing,
-        key: "dry",
-        name: "Dry Cider",
-        family: "Cider",
-        category: "cider",
-      },
-    ],
-  },
-  diagnostics: {
-    available: true,
-    catalogue,
-    observations: [
-      {
-        kind: "unmapped",
-        observed_style_id: 7,
-        observed_name: "Imported Unknown",
-        reference_keys: [],
-        unique_beer_count: 1,
-        checkin_count: 2,
-      },
-    ],
-  },
-} satisfies {
-  [K in keyof CompletionPayloads]: CompletionResponse<CompletionPayloads[K]>;
-};
+  styles: [
+    {
+      ...missing,
+      key: "amber",
+      name: "Amber Ale",
+      family: "Ales",
+      category: "beer",
+      completed: true,
+      aliases: ["Old Amber"],
+      observed_style_ids: [1, 2],
+      unique_beer_count: 2,
+      checkin_count: 2,
+      first_checked_in_at: "2026-11-01T10:00:00Z",
+      last_checked_in_at: "2026-11-05T10:00:00Z",
+    },
+    {
+      ...missing,
+      key: "black",
+      name: "Black Ale",
+      family: "Ales",
+      category: "beer",
+      completed: true,
+      observed_style_ids: [3],
+      unique_beer_count: 2,
+      checkin_count: 4,
+      first_checked_in_at: "2026-11-02T10:00:00Z",
+      last_checked_in_at: "2026-11-06T10:00:00Z",
+    },
+    {
+      ...missing,
+      key: "long",
+      name: longStyleName,
+      family: "Ales",
+      category: "beer",
+    },
+    {
+      ...missing,
+      key: "dry",
+      name: "Dry Cider",
+      family: "Cider",
+      category: "cider",
+    },
+  ],
+  diagnostics: [
+    {
+      kind: "unmapped",
+      observed_style_id: 7,
+      observed_name: "Imported Unknown",
+      reference_keys: [],
+      unique_beer_count: 1,
+      checkin_count: 2,
+    },
+  ],
+} satisfies CompletionResponse;

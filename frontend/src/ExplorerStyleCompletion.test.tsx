@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,28 +15,26 @@ import {
 } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import {
-  completionFixtures,
+  completionFixture,
   longStyleName,
 } from "../responsive-tests/style-completion-fixtures";
 import ExplorerLayout from "./pages/ExplorerLayout";
 import ExplorerStyleCompletion from "./pages/ExplorerStyleCompletion";
-import { readFilters } from "./pages/explorerState";
+import { MAX_BEER_STYLE_IDS, readFilters } from "./pages/explorerState";
 import { detailReturn } from "./utils/explorer";
 
 const base = "/explore/styles/completion";
-type Endpoint = keyof typeof completionFixtures;
-type ApiMock = (endpoint: Endpoint) => Response | Promise<Response>;
 const json = (value: unknown) => Response.json(value);
 const mockApi = (
-  reply: ApiMock = (endpoint) => json(completionFixtures[endpoint]),
+  reply: (signal: AbortSignal) => Response | Promise<Response> = () =>
+    json(completionFixture),
 ) =>
   vi.stubGlobal(
     "fetch",
-    vi.fn((url: string) => {
-      const endpoint = url.split("/").at(-1) as Endpoint;
-      if (!Object.hasOwn(completionFixtures, endpoint))
+    vi.fn((url: string, init: RequestInit) => {
+      if (url !== "/api/v1/explore/style-completion")
         throw new Error(`Unexpected request ${url}`);
-      return Promise.resolve(reply(endpoint));
+      return Promise.resolve(reply(init.signal!));
     }),
   );
 
@@ -145,7 +144,7 @@ test("shows revision and full progress while status, category and family filter 
   expect(screen.getByRole("status", { name: "URL" })).toHaveTextContent(
     "status=missing",
   );
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 test("searches verified aliases and canonical names, tracks URL history and restores detail return filters", async () => {
@@ -227,35 +226,31 @@ test("distinguishes loading from unavailable and hides completion numbers", asyn
 });
 
 test("shows a real zero for an installed catalogue whose styles are still missing", async () => {
-  mockApi((endpoint) => {
-    const { summary, styles, diagnostics } = completionFixtures;
-    if (endpoint === "summary")
-      return json({
-        ...summary,
+  mockApi(() =>
+    json({
+      ...completionFixture,
+      summary: {
+        ...completionFixture.summary,
         completed: 0,
         missing: 4,
         percentage: 0,
-        families: summary.families.map((row) => ({
+        families: completionFixture.summary.families.map((row) => ({
           ...row,
           completed: 0,
           missing: row.eligible,
         })),
-      });
-    if (endpoint === "styles")
-      return json({
-        ...styles,
-        styles: styles.styles.map((style) => ({
-          ...style,
-          completed: false,
-          unique_beer_count: 0,
-          checkin_count: 0,
-          observed_style_ids: [],
-          first_checked_in_at: null,
-          last_checked_in_at: null,
-        })),
-      });
-    return json(diagnostics);
-  });
+      },
+      styles: completionFixture.styles.map((style) => ({
+        ...style,
+        completed: false,
+        unique_beer_count: 0,
+        checkin_count: 0,
+        observed_style_ids: [],
+        first_checked_in_at: null,
+        last_checked_in_at: null,
+      })),
+    }),
+  );
   show();
   expect(await screen.findByText("0 of 4 styles completed")).toBeVisible();
   expect(
@@ -265,37 +260,77 @@ test("shows a real zero for an installed catalogue whose styles are still missin
   ).toBeVisible();
 });
 
-test("retries failures and rejects mixed catalogue revisions before showing any progress", async () => {
-  let state = "failure";
-  mockApi((endpoint) => {
-    const fixture = completionFixtures[endpoint];
-    if (endpoint !== "styles") return json(fixture);
-    if (state === "failure") return new Response(null, { status: 503 });
-    if (state === "mismatch")
-      return json({
-        ...fixture,
-        catalogue: { ...fixture.catalogue, checksum: "different" },
-      });
-    return json(fixture);
-  });
+test("retries a failed snapshot with one fresh request", async () => {
+  let failing = true;
+  mockApi(() =>
+    failing ? new Response(null, { status: 503 }) : json(completionFixture),
+  );
   show();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "could not be loaded",
   );
-  state = "mismatch";
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "changed while loading",
-  );
   expect(screen.queryByRole("progressbar")).toBeNull();
-  state = "ready";
+  failing = false;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("2 of 4 styles completed")).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-test("Beer Explorer preserves every observed style ID in a completion link", () => {
-  const params = new URLSearchParams();
-  const ids = Array.from({ length: 101 }, (_, index) => String(index + 1));
-  ids.forEach((id) => params.append("style_id", id));
-  expect(readFilters(params).style_id).toEqual(ids);
+test("aborts a pending snapshot on navigation and ignores its late response", async () => {
+  let pendingSignal!: AbortSignal;
+  let release!: (response: Response) => void;
+  let calls = 0;
+  mockApi((signal) => {
+    if (++calls === 1) {
+      pendingSignal = signal;
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    }
+    return json(completionFixture);
+  });
+  show();
+  expect(screen.getByText("Loading style completion…")).toBeVisible();
+  fireEvent.click(screen.getByRole("link", { name: "Catalogue" }));
+  expect(pendingSignal.aborted).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "Completion" }));
+  expect(await screen.findByText("2 of 4 styles completed")).toBeVisible();
+  await act(async () =>
+    release(json({ available: false, reason: "catalogue_unavailable" })),
+  );
+  expect(screen.getByText("2 of 4 styles completed")).toBeVisible();
 });
+
+test.each([101, MAX_BEER_STYLE_IDS, MAX_BEER_STYLE_IDS + 1])(
+  "completion links represent all %i observed styles",
+  async (count) => {
+    const ids = Array.from({ length: count }, (_, index) => index + 10);
+    mockApi(() =>
+      json({
+        ...completionFixture,
+        styles: completionFixture.styles.map((style) =>
+          style.key === "amber"
+            ? {
+                ...style,
+                observed_style_ids: ids,
+                checkin_count: count,
+                unique_beer_count: count,
+              }
+            : style,
+        ),
+      }),
+    );
+    show(`${base}?family=Ales`);
+    const link = await screen.findByRole("link", { name: "Amber Ale" });
+    const target = new URL(link.getAttribute("href")!, "http://localhost");
+    expect(target.pathname).toBe("/explore/beers");
+    const filters = readFilters(target.searchParams);
+    if (count <= MAX_BEER_STYLE_IDS) {
+      expect(filters.style_id).toEqual(ids.map(String));
+      expect(filters.reference_style).toBe("");
+    } else {
+      expect(filters.reference_style).toBe("amber");
+      expect(target.searchParams.has("style_id")).toBe(false);
+    }
+  },
+);

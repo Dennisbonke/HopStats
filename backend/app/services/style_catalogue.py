@@ -8,7 +8,6 @@ import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
-from unicodedata import normalize
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, model_validator
 from sqlalchemy import select
@@ -22,6 +21,7 @@ from ..models import (
     ReferenceStyleRevision,
     StyleCatalogueVersion,
 )
+from ..style_names import normalize_style_name
 
 BUNDLED_CATALOGUE = Path(__file__).resolve().parents[1] / "data" / "style_catalogue.json"
 logger = logging.getLogger(__name__)
@@ -31,10 +31,6 @@ Key = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_
 
 class CatalogueError(ValueError):
     pass
-
-
-def normalize_style_name(name: str) -> str:
-    return normalize("NFC", " ".join(normalize("NFC", name).split()).casefold())
 
 
 def version_order(version: str) -> tuple[date, int]:

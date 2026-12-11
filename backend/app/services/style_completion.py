@@ -12,16 +12,18 @@ from ..models import Beer, BeerStyle, Checkin
 from ..schemas.style_completion import (
     CatalogueInfo,
     CompletedStyle,
+    CompletionSummary,
     DiagnosticKind,
     FamilyCompletion,
     ObservationCounts,
     StyleCompletionDiagnostics,
     StyleCompletionListing,
     StyleCompletionSummary,
+    StyleCompletionView,
     StyleDiagnostic,
 )
+from ..style_names import normalize_style_name
 from .reference_styles import ReferenceStyleResolver
-from .style_catalogue import normalize_style_name
 
 
 @dataclass
@@ -47,7 +49,7 @@ class CompletionSnapshot:
     styles: list[CompletedStyle]
     diagnostics: list[StyleDiagnostic]
 
-    def summary(self) -> StyleCompletionSummary:
+    def totals(self) -> CompletionSummary:
         families: dict[str, FamilyCompletion] = {}
         for style in self.styles:
             if style.family not in families:
@@ -65,14 +67,24 @@ class CompletionSnapshot:
             counts.unique_beer_count += item.unique_beer_count
             counts.checkin_count += item.checkin_count
         eligible = len(self.styles)
-        return StyleCompletionSummary(
-            catalogue=self.catalogue,
+        return CompletionSummary(
             eligible=eligible,
             completed=completed,
             missing=eligible - completed,
             percentage=round(100 * completed / eligible, 2),
             families=list(families.values()),
             diagnostics=diagnostics,
+        )
+
+    def summary(self) -> StyleCompletionSummary:
+        return StyleCompletionSummary(catalogue=self.catalogue, **self.totals().model_dump())
+
+    def view(self) -> StyleCompletionView:
+        return StyleCompletionView(
+            catalogue=self.catalogue,
+            summary=self.totals(),
+            styles=self.styles,
+            diagnostics=self.diagnostics,
         )
 
     def listing(self) -> StyleCompletionListing:

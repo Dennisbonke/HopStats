@@ -11,7 +11,12 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { within } from "@testing-library/react";
 import ExplorerBeers from "./pages/ExplorerBeers";
-import { emptyFilters, Filters, readFilters } from "./pages/explorerState";
+import {
+  emptyFilters,
+  Filters,
+  MAX_BEER_STYLE_IDS,
+  readFilters,
+} from "./pages/explorerState";
 import { FilterPanel } from "./pages/ExplorerFilters";
 
 vi.mock("./api/explore", async (importOriginal) => ({
@@ -29,6 +34,12 @@ vi.mock("./api/explore", async (importOriginal) => ({
             { id: 4, name: "Stout" },
           ];
     const selected = params.getAll("selected_id");
+    if (category === "styles" && selected.length > 0) {
+      styleOptionBatches.push(selected);
+      for (const id of ["100", String(MAX_BEER_STYLE_IDS)]) {
+        items.push({ id: Number(id), name: `Resolved style ${id}` });
+      }
+    }
     return {
       items: items.filter(
         (i) =>
@@ -43,6 +54,7 @@ vi.mock("./api/explore", async (importOriginal) => ({
 }));
 
 const requests: string[] = [];
+const styleOptionBatches: string[][] = [];
 let mobile = false;
 const mediaListeners = new Set<() => void>();
 function viewport(isMobile: boolean) {
@@ -106,6 +118,7 @@ beforeEach(() => {
     })),
   );
   requests.length = 0;
+  styleOptionBatches.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
@@ -533,7 +546,7 @@ test("invalid URL filters are ignored and errors have an accessible state", asyn
   render(
     <MemoryRouter
       initialEntries={[
-        "/explore/beers?rating_min=6&abv_min=10&abv_max=5&style_id=-1&last_tried_from=bogus",
+        "/explore/beers?rating_min=6&abv_min=10&abv_max=5&last_tried_from=bogus",
       ]}
     >
       <ExplorerBeers />
@@ -1012,3 +1025,82 @@ test.each(["ABV", "My rating"])(
     expect(onChange).toHaveBeenCalledTimes(3);
   },
 );
+
+test("resolves selected style names in two bounded batches and sends all selected IDs", async () => {
+  const ids = Array.from({ length: MAX_BEER_STYLE_IDS }, (_, index) =>
+    String(index + 1),
+  );
+  const query = new URLSearchParams(ids.map((id) => ["style_id", id]));
+  render(
+    <MemoryRouter initialEntries={[`/explore/beers?${query}`]}>
+      <ExplorerBeers />
+    </MemoryRouter>,
+  );
+  const chips = within(screen.getByLabelText("Active filters"));
+  expect(
+    await chips.findByRole("button", { name: "Remove Resolved style 100" }),
+  ).toBeVisible();
+  expect(
+    await chips.findByRole("button", {
+      name: `Remove Resolved style ${MAX_BEER_STYLE_IDS}`,
+    }),
+  ).toBeVisible();
+  expect(styleOptionBatches).toEqual([ids.slice(0, 100), ids.slice(100)]);
+  expect(
+    new URL(requests[0], "http://localhost").searchParams.getAll("style_id"),
+  ).toEqual(ids);
+});
+
+test.each([
+  [
+    Array<string>(MAX_BEER_STYLE_IDS + 1).fill("3"),
+    "Select at most 150 style IDs",
+  ],
+  [["3", "0"], "invalid style ID"],
+  [["3", "9223372036854775808"], "invalid style ID"],
+])(
+  "rejects malformed or oversized style URLs before querying",
+  async (ids, message) => {
+    const query = new URLSearchParams(ids.map((id) => ["style_id", id]));
+    query.set("brewery_id", "1");
+    render(
+      <MemoryRouter initialEntries={[`/explore/beers?${query}`]}>
+        <ExplorerBeers />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(requests).toEqual([]);
+    expect(styleOptionBatches).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear style IDs" }));
+    await screen.findAllByText("First Page Stout");
+    expect(
+      new URL(requests[0], "http://localhost").searchParams.get("brewery_id"),
+    ).toBe("1");
+  },
+);
+
+test("deduplicates ordinary style selections without losing exact SQLite IDs", () => {
+  const query = new URLSearchParams(
+    "style_id=3&style_id=3&style_id=9223372036854775807",
+  );
+  expect(readFilters(query).style_id).toEqual(["3", "9223372036854775807"]);
+});
+
+test("retains a completion reference filter across sorting and allows clearing it", async () => {
+  render(
+    <MemoryRouter initialEntries={["/explore/beers?reference_style=amber"]}>
+      <ExplorerBeers />
+    </MemoryRouter>,
+  );
+  await screen.findAllByText("First Page Stout");
+  expect(requests.at(-1)).toContain("reference_style=amber");
+  fireEvent.change(screen.getByRole("combobox", { name: "Sort beers" }), {
+    target: { value: "name_asc" },
+  });
+  await waitFor(() => expect(requests.at(-1)).toContain("sort=name_asc"));
+  expect(requests.at(-1)).toContain("reference_style=amber");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Completion style: amber" }),
+  );
+  await waitFor(() => expect(requests.at(-1)).not.toContain("reference_style"));
+});

@@ -8,6 +8,7 @@ import {
 } from "../api/styleCompletion";
 import { Button, FormField } from "../components/ui";
 import { checkinDate, detailLink, safeImageUrl } from "../utils/explorer";
+import { MAX_BEER_STYLE_IDS } from "./explorerState";
 import "./StyleCompletion.css";
 
 const sortLabels = {
@@ -78,20 +79,25 @@ function Progress({
 function StyleRow({ style }: { style: CompletionStyle }) {
   const location = useLocation();
   const ids = style.observed_style_ids;
+  const useReferenceFilter =
+    ids.length > MAX_BEER_STYLE_IDS ||
+    ids.some((id) => !Number.isSafeInteger(id) || id <= 0);
   const beerFilters = new URLSearchParams(
-    ids.map((id) => ["style_id", String(id)]),
+    useReferenceFilter
+      ? { reference_style: style.key }
+      : ids.map((id) => ["style_id", String(id)]),
   );
   return (
     <li className="style-completion-row">
       <div>
-        {ids.length === 1 ? (
+        {ids.length === 1 && !useReferenceFilter ? (
           <Link
             className="explorer-beer-link"
             {...detailLink("styles", ids[0], location)}
           >
             {style.name}
           </Link>
-        ) : ids.length > 1 ? (
+        ) : ids.length > 0 ? (
           <Link
             className="explorer-beer-link"
             to={`/explore/beers?${beerFilters}`}
@@ -150,7 +156,7 @@ function Catalogue({
 }: {
   data: Extract<CompletionView, { state: "available" }>;
 }) {
-  const { summary, styles, diagnostics } = data;
+  const { catalogue, summary, styles, diagnostics } = data;
   const [params, setParams] = useSearchParams();
   const [expanded, setExpanded] = useState<
     Record<string, { open: boolean; context: string }>
@@ -210,7 +216,7 @@ function Catalogue({
     if (next.toString() !== params.toString()) setParams(next);
   }
 
-  const source = safeImageUrl(summary.catalogue.source_url);
+  const source = safeImageUrl(catalogue.source_url);
   return (
     <>
       <div className="ui-card ui-card--standard style-completion-overview">
@@ -231,19 +237,15 @@ function Catalogue({
           <p>Your check-ins have not completed any eligible styles yet.</p>
         )}
         <p className="style-completion-secondary">
-          Catalogue {summary.catalogue.version} ·{" "}
+          Catalogue {catalogue.version} ·{" "}
           {source ? (
-            <a href={source}>{summary.catalogue.source_name}</a>
+            <a href={source}>{catalogue.source_name}</a>
           ) : (
-            summary.catalogue.source_name
+            catalogue.source_name
           )}{" "}
           · Verified{" "}
-          <time dateTime={summary.catalogue.verified_at}>
-            {summary.catalogue.verified_at}
-          </time>
-          {summary.catalogue.source_provenance && (
-            <> · {summary.catalogue.source_provenance}</>
-          )}
+          <time dateTime={catalogue.verified_at}>{catalogue.verified_at}</time>
+          {catalogue.source_provenance && <> · {catalogue.source_provenance}</>}
         </p>
       </div>
       <div className="style-completion-filters">
@@ -428,13 +430,9 @@ export default function ExplorerStyleCompletion() {
           catalogue is installed.
         </p>
       )}
-      {(data?.state === "error" || data?.state === "revision_mismatch") && (
+      {data?.state === "error" && (
         <div className="explorer-state error-state" role="alert">
-          <p>
-            {data.state === "error"
-              ? "Style completion could not be loaded."
-              : "The reference catalogue changed while loading. Reload to see the current revision."}
-          </p>
+          <p>Style completion could not be loaded.</p>
           <Button
             type="button"
             variant="secondary"

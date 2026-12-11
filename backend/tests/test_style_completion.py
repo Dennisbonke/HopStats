@@ -1,12 +1,13 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import func, inspect, select, text, update
+from sqlalchemy import event, func, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from backend.app import db
@@ -22,6 +23,7 @@ from backend.app.models import (
     StyleCatalogueVersion,
     User,
 )
+from backend.app.schemas.explore import MAX_BEER_STYLE_IDS
 from backend.app.services import style_catalogue
 from backend.app.services.import_service import ImportService
 from backend.app.services.reference_styles import ReferenceStyleResolver, StyleResolution
@@ -87,7 +89,7 @@ def install(path, payload):
 
 
 def response(client, endpoint):
-    result = client.get(f"{PREFIX}/{endpoint}")
+    result = client.get(PREFIX + (f"/{endpoint}" if endpoint else ""))
     assert result.status_code == 200, result.text
     return result.json()
 
@@ -99,14 +101,14 @@ def test_no_catalogue_and_authentication(client, catalogue, monkeypatch, caplog)
     monkeypatch.setattr(style_catalogue, "BUNDLED_CATALOGUE", path)
     initialize_database()
     assert "Unsupported catalogue schema version: 2" in caplog.text
-    for endpoint in ("summary", "styles", "diagnostics"):
+    for endpoint in ("", "summary", "styles", "diagnostics"):
         assert response(client, endpoint) == {
             "available": False,
             "reason": "catalogue_unavailable",
         }
     client.cookies.clear()
-    for endpoint in ("summary", "styles", "diagnostics"):
-        assert client.get(f"{PREFIX}/{endpoint}").status_code == 401
+    for endpoint in ("", "summary", "styles", "diagnostics"):
+        assert client.get(PREFIX + (f"/{endpoint}" if endpoint else "")).status_code == 401
 
 
 def test_catalogue_installation_history_and_numeric_version_order(
@@ -327,7 +329,17 @@ def test_aggregation_scoping_diagnostics_and_inventory(client, catalogue):
     summary = response(client, "summary")
     listing = response(client, "styles")
     diagnostics = response(client, "diagnostics")
-    assert summary["catalogue"] == listing["catalogue"] == diagnostics["catalogue"]
+    combined = response(client, "")
+    assert combined["available"] is True
+    assert (
+        combined["catalogue"]
+        == summary["catalogue"]
+        == listing["catalogue"]
+        == diagnostics["catalogue"]
+    )
+    assert combined["summary"] == {key: summary[key] for key in combined["summary"]}
+    assert combined["styles"] == listing["styles"]
+    assert combined["diagnostics"] == diagnostics["observations"]
     assert (
         summary["eligible"],
         summary["completed"],
@@ -429,14 +441,107 @@ def test_migration_upgrade_and_downgrade_preserve_observed_rows(client, catalogu
     assert not response(client, "summary")["available"]
 
 
-def test_beer_explorer_filters_all_observed_style_ids(client):
+def test_completion_snapshot_stays_consistent_when_checkin_commits_during_read(client, catalogue):
+    assert install(*catalogue) == "installed"
+    local = _user_id()
+    beer = _beer("Checked in concurrently", style="Café Ale")
+    aggregate_calls = 0
+
+    def insert_before_aggregation(_conn, _cursor, statement, _params, _context, _executemany):
+        nonlocal aggregate_calls
+        if "GROUP BY beer_styles.id, beer_styles.name" not in statement:
+            return
+        aggregate_calls += 1
+        if aggregate_calls == 1:
+            # Commit through another connection after the catalogue read has
+            # established the reader's SQLite snapshot, before reading check-ins.
+            _checkin(local, beer, "concurrent", 0)
+
+    event.listen(db.engine, "before_cursor_execute", insert_before_aggregation)
+    try:
+        earlier = response(client, "")
+        assert aggregate_calls == 1
+    finally:
+        event.remove(db.engine, "before_cursor_execute", insert_before_aggregation)
+
+    assert earlier["available"]
+    assert earlier["summary"]["completed"] == 0
+    assert earlier["summary"]["missing"] == 4
+    assert all(not row["completed"] for row in earlier["styles"])
+    assert not earlier["diagnostics"]
+    later = response(client, "")
+    assert later["catalogue"] == earlier["catalogue"]
+    assert later["summary"]["completed"] == 1
+    assert later["summary"]["families"][0]["completed"] == 1
+    assert {row["key"] for row in later["styles"] if row["completed"]} == {"ale"}
+
+
+def test_beer_explorer_style_id_bound_preserves_expected_matches(client):
     beer = _beer("Linked beer", style="Observed style")
     _checkin(_user_id(), beer, "linked", 0)
     with db.SessionLocal() as session:
         style_id = session.get(Beer, beer).style_id
-    result = client.get(
-        "/api/v1/explore/beers",
-        params=[("style_id", value) for value in [*range(100, 200), style_id]],
+    url = "/api/v1/explore/beers"
+    for ids in (
+        [style_id],
+        [style_id, style_id],
+        [*range(100, 200), style_id],
+        [*range(100, 100 + MAX_BEER_STYLE_IDS - 1), style_id],
+    ):
+        result = client.get(url, params=[("style_id", value) for value in ids])
+        assert result.status_code == 200
+        assert [item["id"] for item in result.json()["items"]] == [beer]
+
+    over_limit = client.get(url, params=[("style_id", style_id)] * (MAX_BEER_STYLE_IDS + 1))
+    assert over_limit.status_code == 422
+    for value in ("0", "-1", "unknown", "1.0", "01", "1\n", "9223372036854775808"):
+        assert client.get(url, params=[("style_id", value)]).status_code == 422
+    assert client.get(url, params=[("brewery_id", 1)] * 101).status_code == 422
+
+
+def test_reference_style_filter_includes_every_observed_match_beyond_the_limit(client, catalogue):
+    assert install(*catalogue) == "installed"
+    local = _user_id()
+    count = MAX_BEER_STYLE_IDS + 1
+    with db.SessionLocal.begin() as session:
+        other = User(username="other")
+        styles = [
+            BeerStyle(name=f"{' ' * (index // 10)}HISTORIC{' ' * (index % 10 + 1)}ALE")
+            for index in range(count)
+        ]
+        styles.extend([BeerStyle(name="CAFE\u0301 Ale"), BeerStyle(name="Cafe Ale")])
+        session.add_all([other, *styles])
+        session.flush()
+        beers = [
+            Beer(name=f"Beer {index:03}", style_id=style.id) for index, style in enumerate(styles)
+        ]
+        beers.append(Beer(name="Other account only", style_id=styles[0].id))
+        session.add_all(beers)
+        session.flush()
+        session.add_all(
+            Checkin(
+                user_id=other.id if beer is beers[-1] else local,
+                beer_id=beer.id,
+                source_system="test",
+                external_id=str(index),
+                occurred_at_utc=datetime(2026, 1, 1, tzinfo=UTC),
+            )
+            for index, beer in enumerate(beers)
+        )
+    snapshot = response(client, "")
+    matched = next(style for style in snapshot["styles"] if style["key"] == "ale")
+    assert len(matched["observed_style_ids"]) == count + 1
+    url = "/api/v1/explore/beers"
+    filtered = client.get(url, params={"reference_style": "ale"})
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == matched["unique_beer_count"] == count + 1
+    last_page = client.get(
+        url, params={"reference_style": "ale", "page_size": 100, "page": 2, "sort": "name_asc"}
     )
-    assert result.status_code == 200
-    assert [item["id"] for item in result.json()["items"]] == [beer]
+    assert last_page.json()["items"][-1]["name"] == f"Beer {count:03}"
+    narrowed = client.get(
+        url, params={"reference_style": "ale", "style_id": matched["observed_style_ids"][-1]}
+    )
+    assert narrowed.json()["total"] == 1
+    assert client.get(url, params={"reference_style": "wine"}).status_code == 404
+    assert client.get(url, params={"reference_style": "any unknown key"}).status_code == 422

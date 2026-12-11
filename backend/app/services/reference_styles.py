@@ -3,11 +3,16 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import select, union_all
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import ReferenceStyle, ReferenceStyleRevision, StyleCatalogueVersion
-from .style_catalogue import normalize_style_name
+from ..models import (
+    ReferenceStyle,
+    ReferenceStyleAlias,
+    ReferenceStyleRevision,
+    StyleCatalogueVersion,
+)
+from ..style_names import normalize_style_name
 
 
 @dataclass(frozen=True)
@@ -65,3 +70,27 @@ class ReferenceStyleResolver:
         if alias:
             return StyleResolution("alias", alias)
         return StyleResolution("unmapped")
+
+
+def eligible_reference_style_names(session: Session, key: str):
+    """Match the same canonical name and aliases without enumerating observed IDs."""
+    revision_id = session.scalar(
+        select(ReferenceStyleRevision.id)
+        .join(ReferenceStyle)
+        .join(StyleCatalogueVersion)
+        .where(
+            StyleCatalogueVersion.active.is_(True),
+            ReferenceStyle.key == key,
+            ReferenceStyleRevision.eligible.is_(True),
+        )
+    )
+    if revision_id is None:
+        return None
+    return union_all(
+        select(ReferenceStyleRevision.normalized_name).where(
+            ReferenceStyleRevision.id == revision_id
+        ),
+        select(ReferenceStyleAlias.normalized_alias).where(
+            ReferenceStyleAlias.revision_id == revision_id
+        ),
+    )

@@ -38,62 +38,29 @@ export type StyleDiagnostic = ObservationCounts & {
   reference_keys: string[];
 };
 
-export type CompletionPayloads = {
-  summary: Counts & {
-    percentage: number;
-    families: (Counts & { family: string })[];
-    diagnostics: Partial<Record<DiagnosticKind, ObservationCounts>>;
-  };
-  styles: { styles: CompletionStyle[] };
-  diagnostics: { observations: StyleDiagnostic[] };
-};
-
-type Available<T> = T & { available: true; catalogue: Catalogue };
-export type CompletionResponse<T> =
-  Available<T> | { available: false; reason: "catalogue_unavailable" };
-
-async function fetchCompletion<K extends keyof CompletionPayloads>(
-  endpoint: K,
-  signal: AbortSignal,
-): Promise<CompletionResponse<CompletionPayloads[K]>> {
-  const response = await apiFetch(
-    `/api/v1/explore/style-completion/${endpoint}`,
-    { signal },
-  );
-  if (!response.ok)
-    throw new Error(`Unable to load style completion ${endpoint}`);
-  return response.json();
-}
+export type CompletionResponse =
+  | {
+      available: true;
+      catalogue: Catalogue;
+      summary: Counts & {
+        percentage: number;
+        families: (Counts & { family: string })[];
+        diagnostics: Partial<Record<DiagnosticKind, ObservationCounts>>;
+      };
+      styles: CompletionStyle[];
+      diagnostics: StyleDiagnostic[];
+    }
+  | { available: false; reason: "catalogue_unavailable" };
 
 export async function fetchCompletionView(signal: AbortSignal) {
-  const [summary, listing, diagnostics] = await Promise.all([
-    fetchCompletion("summary", signal),
-    fetchCompletion("styles", signal),
-    fetchCompletion("diagnostics", signal),
-  ]);
-  if (summary.available && listing.available && diagnostics.available) {
-    const { checksum, version } = summary.catalogue;
-    if (
-      [listing, diagnostics].every(
-        ({ catalogue }) =>
-          catalogue.checksum === checksum && catalogue.version === version,
-      )
-    ) {
-      return {
-        state: "available" as const,
-        summary,
-        styles: listing.styles,
-        diagnostics: diagnostics.observations,
-      };
-    }
-  } else if (
-    !summary.available &&
-    !listing.available &&
-    !diagnostics.available
-  ) {
-    return { state: "unavailable" as const };
-  }
-  return { state: "revision_mismatch" as const };
+  const response = await apiFetch("/api/v1/explore/style-completion", {
+    signal,
+  });
+  if (!response.ok) throw new Error("Unable to load style completion");
+  const result: CompletionResponse = await response.json();
+  return result.available
+    ? { ...result, state: "available" as const }
+    : { state: "unavailable" as const };
 }
 
 export type CompletionView = Awaited<ReturnType<typeof fetchCompletionView>>;

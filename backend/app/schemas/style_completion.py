@@ -42,10 +42,14 @@ class ObservationCounts(BaseModel):
     checkin_count: int = 0
 
 
-class StyleCompletionSummary(CompletionAvailable, CompletionCounts):
+class CompletionSummary(CompletionCounts):
     percentage: float
     families: list[FamilyCompletion]
     diagnostics: dict[DiagnosticKind, ObservationCounts]
+
+
+class StyleCompletionSummary(CompletionAvailable, CompletionSummary):
+    pass
 
 
 class CompletedStyle(ObservationCounts):
@@ -73,3 +77,9 @@ class StyleDiagnostic(ObservationCounts):
 
 class StyleCompletionDiagnostics(CompletionAvailable):
     observations: list[StyleDiagnostic]
+
+
+class StyleCompletionView(CompletionAvailable):
+    summary: CompletionSummary
+    styles: list[CompletedStyle]
+    diagnostics: list[StyleDiagnostic]

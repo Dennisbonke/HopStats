@@ -28,9 +28,11 @@ import {
   activeGroups,
   DEFAULT_SORT,
   emptyFilters,
+  EXPLORER_OPTION_BATCH_SIZE,
   ExploreSort,
   Filters,
   readFilters,
+  readStyleIdFilter,
   sameFilters,
   selectedSort,
   SORT_LABELS,
@@ -122,6 +124,7 @@ export default function ExplorerBeers() {
   const page = selectedPage(searchParams.get("page"));
   const urlStateKey = searchParams.toString();
   const filters = readFilters(searchParams);
+  const styleFilterError = readStyleIdFilter(searchParams).error;
   const pageSize = Math.min(
     100,
     selectedPage(searchParams.get("page_size") ?? "25"),
@@ -156,7 +159,11 @@ export default function ExplorerBeers() {
         ...old,
         styles: {
           ...old.styles,
-          ...Object.fromEntries(items.map((i) => [String(i.id), i.name])),
+          ...Object.fromEntries(
+            items
+              .filter((item) => Number.isSafeInteger(item.id))
+              .map((item) => [String(item.id), item.name]),
+          ),
         },
       })),
     [],
@@ -184,11 +191,16 @@ export default function ExplorerBeers() {
     ] as const) {
       if (!ids) continue;
       const selected = ids.split(",");
-      // A completion link can select more styles than the filter picker can add.
-      for (let start = 0; start < selected.length; start += 100) {
-        const params = new URLSearchParams({ limit: "100" });
+      for (
+        let start = 0;
+        start < selected.length;
+        start += EXPLORER_OPTION_BATCH_SIZE
+      ) {
+        const params = new URLSearchParams({
+          limit: String(EXPLORER_OPTION_BATCH_SIZE),
+        });
         selected
-          .slice(start, start + 100)
+          .slice(start, start + EXPLORER_OPTION_BATCH_SIZE)
           .forEach((id) => params.append("selected_id", id));
         fetchExploreOptions(category, params)
           .then((result) => {
@@ -214,6 +226,7 @@ export default function ExplorerBeers() {
 
   useEffect(() => {
     const generation = ++requestGeneration.current;
+    if (styleFilterError) return;
     const requestedUrlState = urlStateKey;
     const isCurrentRequest = () =>
       generation === requestGeneration.current &&
@@ -259,7 +272,15 @@ export default function ExplorerBeers() {
       .finally(() => {
         if (isCurrentRequest()) setLoading(false);
       });
-  }, [page, pageSize, querySearch, setSearchParams, sort, urlStateKey]);
+  }, [
+    page,
+    pageSize,
+    querySearch,
+    setSearchParams,
+    sort,
+    styleFilterError,
+    urlStateKey,
+  ]);
 
   const currentData = dataKey === urlStateKey ? data : null;
   useEffect(() => {
@@ -332,6 +353,13 @@ export default function ExplorerBeers() {
         }),
     })),
   );
+  if (filters.reference_style) {
+    chips.push({
+      key: "reference_style",
+      label: `Completion style: ${filters.reference_style}`,
+      remove: () => applyFilters({ ...filters, reference_style: "" }),
+    });
+  }
   for (const [label, low, high, unit] of [
     ["ABV", "abv_min", "abv_max", "%"],
     ["My rating", "rating_min", "rating_max", ""],
@@ -349,6 +377,25 @@ export default function ExplorerBeers() {
   function submitSearch(event: FormEvent) {
     event.preventDefault();
     updateUrl(searchDraft, sort, 1);
+  }
+
+  if (styleFilterError) {
+    return (
+      <div className="explorer-state error-state" role="alert">
+        <p>{styleFilterError}</p>
+        <Button
+          type="button"
+          onClick={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete("style_id");
+            next.delete("page");
+            setSearchParams(next);
+          }}
+        >
+          Clear style IDs
+        </Button>
+      </div>
+    );
   }
 
   return (
