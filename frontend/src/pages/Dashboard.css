@@ -579,3 +579,9 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
+
+.dashboard-style-progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--color-action-primary);
+}

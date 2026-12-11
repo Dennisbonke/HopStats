@@ -543,3 +543,94 @@ test("independent dashboard loading states render useful status messages", () =>
   );
   expect(screen.getByText("Checking session…")).toBeInTheDocument();
 });
+
+test.each([
+  {
+    completed: 0,
+    missing: 282,
+    percentage: 0,
+    discovered_this_year: 0,
+    inventory_missing_styles: null,
+  },
+  {
+    completed: 150,
+    missing: 132,
+    percentage: 53.19,
+    discovered_this_year: 16,
+    inventory_missing_styles: 8,
+  },
+  {
+    completed: 282,
+    missing: 0,
+    percentage: 100,
+    discovered_this_year: 2,
+    inventory_missing_styles: 0,
+  },
+])(
+  "shows the compact style completion widget for $completed completed styles",
+  async (summary) => {
+    renderDashboard(
+      makeFetchMock({
+        dashboard: {
+          ...dashboard,
+          style_completion: { eligible: 282, ...summary },
+        },
+      }),
+    );
+    const widget = (
+      await screen.findByRole("heading", { name: "Style completion" })
+    ).closest("section")!;
+    const content = within(widget);
+    expect(
+      await content.findByText(`${summary.completed} of 282 styles completed`),
+    ).toBeVisible();
+    expect(content.getByRole("progressbar")).toHaveAttribute(
+      "value",
+      String(summary.completed),
+    );
+    expect(
+      content.getByText(
+        new RegExp(
+          `${summary.discovered_this_year} first discovered this year`,
+        ),
+      ),
+    ).toBeVisible();
+    expect(
+      content.getByRole("link", { name: "View style completion" }),
+    ).toHaveAttribute("href", "/explore/styles/completion");
+    expect(
+      content.getByRole("link", {
+        name:
+          summary.inventory_missing_styles === null
+            ? "Inventory availability unknown"
+            : `${summary.inventory_missing_styles} missing styles in inventory`,
+      }),
+    ).toHaveAttribute("href", "/explore/styles/completion?view=inventory");
+  },
+);
+
+test("distinguishes dashboard style completion loading, unavailable catalogue, and request failure", async () => {
+  const load = makeFetchMock();
+  let resolveDashboard!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    resolveDashboard = resolve;
+  });
+  const view = renderDashboard(
+    vi.fn((input: RequestInfo | URL) =>
+      String(input) === "/api/v1/dashboard" ? pending : load(input),
+    ),
+  );
+  expect(await screen.findByText("Loading style completion…")).toBeVisible();
+  resolveDashboard(Response.json({ ...dashboard, style_completion: null }));
+  expect(
+    await screen.findByText("The verified style catalogue is unavailable."),
+  ).toBeVisible();
+  view.unmount();
+  renderDashboard(makeFetchMock({ dashboardFailure: true }));
+  expect(
+    await screen.findByText("Style completion could not be loaded."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Retry style completion" }),
+  ).toBeVisible();
+});

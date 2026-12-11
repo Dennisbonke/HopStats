@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, field_serializer, model_validator
 
+from .style_completion import DiagnosticIdentity
+
 
 class ExploreEntity(BaseModel):
     id: int
@@ -30,7 +32,9 @@ class ExploreBeerResponse(BaseModel):
         return float(value) if value is not None else None
 
     @field_serializer("first_checked_in_at", "last_checked_in_at", when_used="json")
-    def serialize_timestamp(self, value: datetime) -> str:
+    def serialize_timestamp(self, value: datetime | None) -> str | None:
+        if value is None:
+            return None
         if value.tzinfo is None:
             value = value.replace(tzinfo=UTC)
         else:
@@ -88,6 +92,7 @@ class ExploreBeerQuery(BaseModel):
     reference_style: str | None = Field(
         default=None, max_length=100, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$"
     )
+    diagnostic: DiagnosticIdentity | None = None
     abv_min: Decimal | None = Field(
         default=None, ge=0, multiple_of=Decimal("0.01"), allow_inf_nan=False
     )
@@ -156,6 +161,8 @@ class ExploreRatingPoint(BaseModel):
 
 
 class ExploreBeerDetailResponse(ExploreBeerResponse):
+    first_checked_in_at: datetime | None
+    last_checked_in_at: datetime | None
     brewery: ExploreLocation | None
     highest_rating: float | None
     lowest_rating: float | None

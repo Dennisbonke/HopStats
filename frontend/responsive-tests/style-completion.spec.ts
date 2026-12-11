@@ -1,11 +1,16 @@
 import { expect } from "@playwright/test";
-import { completionFixture, longStyleName } from "./style-completion-fixtures";
+import {
+  completionFixture,
+  inventoryBeerFixture,
+  longStyleName,
+} from "./style-completion-fixtures";
 import { stubStyles, test } from "./style-fixtures";
 
 test("Style completion navigation, keyboard controls and narrow layout in both themes", async ({
   page,
   apiErrors,
 }) => {
+  await page.clock.setFixedTime(new Date("2026-12-11T12:00:00Z"));
   await page.setViewportSize({ width: 320, height: 740 });
   await page.emulateMedia({ colorScheme: "light" });
   await stubStyles(page);
@@ -14,6 +19,12 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
     .context()
     .route(path, (route) => route.fulfill({ json: completionFixture }));
   await page.route(path, (route) => route.fulfill({ json: completionFixture }));
+
+  await page.route(
+    (url) =>
+      url.pathname === "/api/v1/explore/style-completion/inventory/beers",
+    (route) => route.fulfill({ json: inventoryBeerFixture }),
+  );
 
   await page.goto("/explore/styles");
   const views = page.getByRole("navigation", { name: "Styles views" });
@@ -58,6 +69,34 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
   await expect(
     page.getByRole("progressbar", { name: "Ales completion" }),
   ).toHaveAttribute("aria-valuetext", "2 of 3 styles completed");
+  const completionViews = page.getByRole("navigation", {
+    name: "Completion views",
+  });
+  const history = completionViews.getByRole("link", { name: "History" });
+  await history.focus();
+  await page.keyboard.press("Enter");
+  await expect(history).toHaveAttribute("aria-current", "page");
+  await page.getByLabel("Discoveries by period").selectOption("2026-11-01");
+  await expect(
+    page.getByRole("region", { name: "Styles discovered in 2026-11" }),
+  ).toBeVisible();
+  expect((await layout()).overflow).toBeLessThanOrEqual(1);
+
+  await completionViews.getByRole("link", { name: "Inventory" }).click();
+  const dry = page.getByRole("button", { name: "Dry Cider" });
+  await dry.focus();
+  await page.keyboard.press("Enter");
+  await expect(dry).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Cellar → Shelf A · 3")).toBeVisible();
+  expect((await layout()).overflow).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(async () => (await layout()).surface).toBe(light.surface);
+  await expect(
+    page.getByRole("link", { name: "Orchard reserve" }),
+  ).toBeVisible();
+  expect((await layout()).overflow).toBeLessThanOrEqual(1);
   await views.getByRole("link", { name: "Catalogue" }).click();
   await expect(page).toHaveURL(/\/explore\/styles$/);
   await expect(page.locator(".explorer-beer-cards")).toBeVisible();
