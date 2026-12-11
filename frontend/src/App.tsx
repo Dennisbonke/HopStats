@@ -25,6 +25,9 @@ const ExplorerBreweryDetail = lazy(
   () => import("./pages/ExplorerBreweryDetail"),
 );
 const ExplorerBeers = lazy(() => import("./pages/ExplorerBeers"));
+const ExplorerStyleCompletion = lazy(
+  () => import("./pages/ExplorerStyleCompletion"),
+);
 const ExplorerStyles = lazy(() => import("./pages/ExplorerStyles"));
 const ExplorerStyleDetail = lazy(() => import("./pages/ExplorerStyleDetail"));
 import Login from "./pages/Login";
@@ -275,6 +278,10 @@ export default function App() {
             />
             <Route path="beers/:beerId" element={<ExplorerBeerDetail />} />
             <Route path="breweries" element={<ExplorerBreweries />} />
+            <Route
+              path="styles/completion"
+              element={<ExplorerStyleCompletion />}
+            />
             <Route path="styles/:styleId" element={<ExplorerStyleDetail />} />
             <Route path="styles" element={<ExplorerStyles />} />
           </Route>

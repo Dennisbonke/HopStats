@@ -1,0 +1,102 @@
+.style-completion,
+.style-completion-families {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.style-completion h3,
+.style-completion h4,
+.style-completion p {
+  margin: 0;
+}
+
+.style-completion-overview {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.style-completion-secondary {
+  color: var(--color-text-secondary);
+}
+
+.style-completion-progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--color-action-primary);
+}
+
+.style-completion-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.75rem;
+}
+
+.style-completion-filters > *,
+.style-completion-filters select,
+.style-completion-filters input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.style-completion-family h4 button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  min-height: 2.75rem;
+  width: 100%;
+  padding: 0.25rem 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.style-completion-family h4 button:hover,
+.style-completion-diagnostics summary:hover {
+  color: var(--color-action-primary-hover);
+}
+
+.style-completion :is(button, summary, a):focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.style-completion-family ul,
+.style-completion-diagnostics ul {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.style-completion-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.25rem 1rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.style-completion-diagnostics summary {
+  min-height: 2.75rem;
+  padding-block: 0.5rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.style-completion-search {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.style-completion-search > .ui-form-field {
+  min-width: 0;
+  flex: 1 1 10rem;
+}

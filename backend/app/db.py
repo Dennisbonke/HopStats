@@ -5,6 +5,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from .config import get_settings
+from .style_names import normalize_style_name
 
 
 class Base(DeclarativeBase):
@@ -34,6 +35,9 @@ def make_engine(url: str | None = None) -> Engine:
     @event.listens_for(engine, "connect")
     def configure_sqlite(dbapi_connection, _connection_record):
         dbapi_connection.create_collation("rating_fraction", _compare_rating_fractions)
+        dbapi_connection.create_function(
+            "normalize_style_name", 1, normalize_style_name, deterministic=True
+        )
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=5000")
@@ -50,6 +54,13 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def get_db() -> Generator[Session, None, None]:
     with SessionLocal() as session:
         yield session
+
+
+def begin_sqlite_transaction(session: Session, *, write: bool = False) -> None:
+    # sqlite3's legacy transaction mode does not start a transaction for SELECT.
+    connection = session.connection()
+    if not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
 
 
 def check_database(session: Session) -> None:

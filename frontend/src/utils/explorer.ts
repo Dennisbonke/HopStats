@@ -12,6 +12,8 @@ export function safeImageUrl(value: string | null): string | null {
   }
 }
 
+export const STYLE_COMPLETION_PATH = "/explore/styles/completion";
+
 export function safeExplorerReturn(
   value: string | null,
   fallback = "/explore/beers",
@@ -21,7 +23,10 @@ export function safeExplorerReturn(
     const url = new URL(value, window.location.origin);
     return url.origin === window.location.origin &&
       !url.hash &&
-      /^\/explore\/(beers|breweries|styles)(\/[1-9][0-9]*)?$/.test(url.pathname)
+      (url.pathname === STYLE_COMPLETION_PATH ||
+        /^\/explore\/(beers|breweries|styles)(\/[1-9][0-9]*)?$/.test(
+          url.pathname,
+        ))
       ? `${url.pathname}${url.search}`
       : fallback;
   } catch {
@@ -39,7 +44,9 @@ export function styleDetailUrl(id: number, search: string): string {
 export function safeCatalogueReturn(value: unknown): string | null {
   if (
     typeof value !== "string" ||
-    !/^\/explore\/(beers|breweries|styles)(?:\?|$)/.test(value) ||
+    !/^\/explore\/(beers|breweries|styles(?:\/completion)?)(?:\?|$)/.test(
+      value,
+    ) ||
     value.length > 8192 ||
     !value.startsWith("/explore/")
   )
@@ -48,7 +55,9 @@ export function safeCatalogueReturn(value: unknown): string | null {
     const url = new URL(value, window.location.origin);
     return url.origin === window.location.origin &&
       !url.hash &&
-      /^\/explore\/(beers|breweries|styles)$/.test(url.pathname) &&
+      /^\/explore\/(beers|breweries|styles(?:\/completion)?)$/.test(
+        url.pathname,
+      ) &&
       !url.searchParams.has("returnTo") &&
       !url.searchParams.has("catalogueReturn")
       ? url.pathname + url.search
@@ -88,7 +97,9 @@ export function detailLink(
   const catalogue = catalogueDestination(
     query,
     location.state,
-    `/explore/${location.pathname.split("/")[2]}`,
+    location.pathname === STYLE_COMPLETION_PATH
+      ? location.pathname + location.search
+      : `/explore/${location.pathname.split("/")[2]}`,
   );
   query.delete("returnTo");
   query.delete("catalogueReturn");

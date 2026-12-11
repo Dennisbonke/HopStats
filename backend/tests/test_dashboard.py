@@ -501,6 +501,7 @@ def test_dashboard_import_order_uses_id_when_completion_timestamps_match(client)
 def test_dashboard_metric_migration_leaves_legacy_imports_without_baseline(tmp_path):
     database_url = f"sqlite:///{tmp_path / 'legacy-imports.sqlite3'}"
     alembic_config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    alembic_config.attributes["configure_logging"] = False
     alembic_config.set_main_option("sqlalchemy.url", database_url)
     command.upgrade(alembic_config, "011_personal_milestones")
     engine = create_engine(database_url)

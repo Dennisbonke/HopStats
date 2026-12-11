@@ -432,6 +432,7 @@ def test_provenance_migration_preserves_populated_m5_location_ids(tmp_path):
     database = tmp_path / "populated-m5.sqlite3"
     database_url = f"sqlite:///{database}"
     alembic_config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    alembic_config.attributes["configure_logging"] = False
     alembic_config.set_main_option("sqlalchemy.url", database_url)
     command.upgrade(alembic_config, "008_authentication")
     engine = create_engine(database_url)

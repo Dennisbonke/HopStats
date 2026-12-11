@@ -355,6 +355,7 @@ def test_reimport_manual_overrides_and_location_changes(client, storage):
 def test_migration_rematches_populated_inventory_and_refuses_lossy_downgrade(tmp_path):
     url = f"sqlite:///{tmp_path / 'previous.sqlite3'}"
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    config.attributes["configure_logging"] = False
     config.set_main_option("sqlalchemy.url", url)
     previous = "012_import_metric_snaps"
     command.upgrade(config, previous)

@@ -1,4 +1,4 @@
-import { isExplorerDetail } from "../utils/explorer";
+import { isExplorerDetail, STYLE_COMPLETION_PATH } from "../utils/explorer";
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect } from "react";
 import {
@@ -25,6 +25,7 @@ export default function ExplorerStyleDetail() {
   const profile = useBeerResource(styleId, fetchStyleDetail, valid);
   const style = profile.data;
   const returnTo = detailReturn(params, location.state, "/explore/styles");
+  const fromCompletion = returnTo.split("?")[0] === STYLE_COMPLETION_PATH;
   const error = !valid ? new ApiError(404) : profile.error;
   const status = error instanceof ApiError ? error.status : null;
   useEffect(() => {
@@ -41,15 +42,17 @@ export default function ExplorerStyleDetail() {
           to={returnTo}
           state={detailBackState(location.state)}
         >
-          {returnTo.startsWith("/explore/styles/")
-            ? "← Back to style"
-            : returnTo.startsWith("/explore/beers/")
-              ? "← Back to beer"
-              : returnTo.startsWith("/explore/breweries/")
-                ? "← Back to brewery"
-                : "← Back to styles"}
+          {fromCompletion
+            ? "← Back to completion"
+            : returnTo.startsWith("/explore/styles/")
+              ? "← Back to style"
+              : returnTo.startsWith("/explore/beers/")
+                ? "← Back to beer"
+                : returnTo.startsWith("/explore/breweries/")
+                  ? "← Back to brewery"
+                  : "← Back to styles"}
         </Link>
-        {isExplorerDetail(returnTo) && (
+        {(fromCompletion || isExplorerDetail(returnTo)) && (
           <Link className="beer-detail-catalogue" to="/explore/styles">
             Style catalogue
           </Link>

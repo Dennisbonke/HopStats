@@ -6,7 +6,12 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def bundled_style_catalogue_path(tmp_path: Path) -> Path:
+    return tmp_path / "style_catalogue.json"
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bundled_style_catalogue_path: Path):
     database = tmp_path / "test.sqlite3"
     monkeypatch.setenv("HOPSTATS_DATABASE_URL", f"sqlite:///{database}")
     from backend.app.config import get_settings
@@ -18,8 +23,10 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db.SessionLocal.configure(bind=db.engine)
     from backend.app.main import app, initialize_database
     from backend.app.models import User
+    from backend.app.services import style_catalogue
     from backend.app.services.auth import set_user_password
 
+    monkeypatch.setattr(style_catalogue, "BUNDLED_CATALOGUE", bundled_style_catalogue_path)
     initialize_database()
     from backend.app.db import SessionLocal
 

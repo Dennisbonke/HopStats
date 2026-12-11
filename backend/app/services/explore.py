@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import Integer, Select, String, asc, cast, desc, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..db import begin_sqlite_transaction
 from ..models import Beer, BeerStyle, Brewery, Checkin, Venue
 from ..schemas.explore import (
     ExploreBeerDetailResponse,
@@ -22,6 +23,7 @@ from ..schemas.explore import (
     ExploreOptionsResponse,
     ExploreRatingPoint,
 )
+from .reference_styles import eligible_reference_style_names
 
 
 class ExploreService:
@@ -40,6 +42,7 @@ class ExploreService:
         page_size: int = 25,
         brewery_id: list[int] | None = None,
         style_id: list[int] | None = None,
+        reference_style: str | None = None,
         abv_min: Decimal | None = None,
         abv_max: Decimal | None = None,
         rating_min: Decimal | None = None,
@@ -98,7 +101,15 @@ class ExploreService:
         if brewery_id:
             query = query.where(Beer.brewery_id.in_(brewery_id))
         if style_id:
-            query = query.where(Beer.style_id.in_(style_id))
+            query = query.where(Beer.style_id.in_(list(dict.fromkeys(style_id))))
+        if reference_style is not None:
+            begin_sqlite_transaction(self.session)
+            names = eligible_reference_style_names(self.session, reference_style)
+            if names is None:
+                raise HTTPException(status_code=404, detail="Reference style unavailable")
+            query = query.where(
+                func.normalize_style_name(func.coalesce(BeerStyle.name, "")).in_(names)
+            )
         if abv_min is not None:
             query = query.where(Beer.abv >= abv_min)
         if abv_max is not None:

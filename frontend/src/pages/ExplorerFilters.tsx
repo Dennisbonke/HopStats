@@ -16,6 +16,7 @@ import {
   amsterdamDay,
   emptyFilters,
   Filters,
+  MAX_BEER_STYLE_IDS,
   validThreshold,
 } from "./explorerState";
 
@@ -47,6 +48,7 @@ function MultiSelect({
     category === "styles",
   );
   const { items, loading, error } = options;
+  const selectionLimit = category === "styles" ? MAX_BEER_STYLE_IDS : 100;
   useEffect(() => {
     onNames(items);
   }, [items, onNames]);
@@ -99,7 +101,9 @@ function MultiSelect({
               type="checkbox"
               checked={selected.includes(String(item.id))}
               disabled={
-                !selected.includes(String(item.id)) && selected.length >= 100
+                (category === "styles" && !Number.isSafeInteger(item.id)) ||
+                (!selected.includes(String(item.id)) &&
+                  selected.length >= selectionLimit)
               }
               onChange={(e) =>
                 onChange(

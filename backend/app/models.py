@@ -360,3 +360,59 @@ class ImportError(Base):
     row_number: Mapped[int] = mapped_column(Integer)
     field: Mapped[str | None] = mapped_column(String(100))
     reason: Mapped[str] = mapped_column(Text)
+
+
+class StyleCatalogueVersion(Base):
+    __tablename__ = "style_catalogue_versions"
+    __table_args__ = (
+        Index("uq_style_catalogue_active", "active", unique=True, sqlite_where=text("active = 1")),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[str] = mapped_column(String, unique=True)
+    schema_version: Mapped[int] = mapped_column()
+    source_name: Mapped[str] = mapped_column(String)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    source_provenance: Mapped[str | None] = mapped_column(Text)
+    verified_at: Mapped[date] = mapped_column(Date)
+    installed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    checksum: Mapped[str] = mapped_column(String(64))
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ReferenceStyle(Base):
+    __tablename__ = "reference_styles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String, unique=True)
+    external_id: Mapped[str | None] = mapped_column(String, unique=True)
+
+
+class ReferenceStyleRevision(Base):
+    __tablename__ = "reference_style_revisions"
+    __table_args__ = (
+        UniqueConstraint("catalogue_id", "style_id"),
+        UniqueConstraint("catalogue_id", "normalized_name"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    catalogue_id: Mapped[int] = mapped_column(ForeignKey("style_catalogue_versions.id"))
+    style_id: Mapped[int] = mapped_column(ForeignKey("reference_styles.id"))
+    external_id: Mapped[str | None] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    normalized_name: Mapped[str] = mapped_column(String)
+    family: Mapped[str | None] = mapped_column(String)
+    category: Mapped[str] = mapped_column(String)
+    classification: Mapped[str] = mapped_column(String)
+    eligible: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String)
+    eligibility_evidence: Mapped[str | None] = mapped_column(Text)
+    aliases: Mapped[list["ReferenceStyleAlias"]] = relationship(
+        order_by="ReferenceStyleAlias.normalized_alias"
+    )
+
+
+class ReferenceStyleAlias(Base):
+    __tablename__ = "reference_style_aliases"
+    __table_args__ = (UniqueConstraint("revision_id", "normalized_alias"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    revision_id: Mapped[int] = mapped_column(ForeignKey("reference_style_revisions.id"))
+    alias: Mapped[str] = mapped_column(String)
+    normalized_alias: Mapped[str] = mapped_column(String)
