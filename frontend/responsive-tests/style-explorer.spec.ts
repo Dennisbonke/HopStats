@@ -100,6 +100,8 @@ for (const viewport of [
       name: "Personal check-in rating distribution",
     });
     const plot = chart.locator('[data-chart-bucket="9"]');
+    // Move the native pointer off the chart before touch input.
+    await page.mouse.move(0, 0);
     if (mobile) {
       // The bucket overlay is geometric only. Tap its midpoint with native
       // touch input after the chart is in view.
@@ -176,7 +178,15 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
     await expect(first).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 180));
     const saved = await page.evaluate(() => window.scrollY);
+    const originId =
+      origin === "beers"
+        ? beer.id
+        : origin === "styles"
+          ? style.id
+          : brewery.id;
+    const originDetail = new RegExp(`/explore/${origin}/${originId}(?:\\?|$)`);
     await first.click();
+    await expect(page).toHaveURL(originDetail);
     await expect(detailHeading(origin)).toBeVisible();
     const cross =
       origin === "styles"
@@ -192,10 +202,12 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
             });
     await cross.click();
     await expect(page).toHaveURL(new RegExp(`/explore/${destination}/`));
+    // Wait for the loaded detail before reload cancels old-document effects.
     await expect(detailHeading(destination)).toBeVisible();
     await page.reload();
     await expect(detailHeading(destination)).toBeVisible();
     await page.locator(".beer-detail-back").first().click();
+    await expect(page).toHaveURL(originDetail);
     await expect(detailHeading(origin)).toBeVisible();
     await page.locator(".beer-detail-back").first().click();
     await expect(page).toHaveURL(url);
@@ -204,6 +216,7 @@ test("cross-entity round trips preserve catalogue identity, scroll, back and for
       .poll(() => page.evaluate(() => window.scrollY))
       .toBeCloseTo(saved, 0);
     await page.goBack();
+    await expect(page).toHaveURL(originDetail);
     await expect(detailHeading(origin)).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(url);

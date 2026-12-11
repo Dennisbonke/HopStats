@@ -1,5 +1,6 @@
+import { test } from "./api-fixtures";
 import { stubPages } from "./landscape-fixtures";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const viewports = [
   [320, 568],
@@ -95,160 +96,175 @@ async function expectNoDocumentOverflow(page: Page) {
   expect(overflow.amount, JSON.stringify(overflow)).toBeLessThanOrEqual(1);
 }
 
-test("application pages fit mobile portrait, landscape, tablet and desktop", async ({
-  page,
-}, testInfo) => {
-  const testedViewports =
-    testInfo.project.name === "chromium" ? viewports : crossBrowserViewports;
-  const loginPage = await page.context().newPage();
-  await loginPage.route("**/api/v1/auth/me", (route) =>
-    route.fulfill({ status: 401, json: { detail: "Sign in required" } }),
-  );
-  for (const [width, height] of testedViewports) {
-    await loginPage.setViewportSize({ width, height });
-    await loginPage.goto("/");
-    await expect(
-      loginPage.getByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
-    await expectNoDocumentOverflow(loginPage);
-  }
-  await loginPage.close();
+for (const [group, indexes] of [
+  ["portrait", [0, 1, 2, 3]],
+  ["landscape", [4, 5, 6]],
+  ["large", [7, 8, 9]],
+] as const) {
+  test(`application pages fit mobile portrait, landscape, tablet and desktop ${group}`, async ({
+    page,
+  }, testInfo) => {
+    const testedViewports = viewports.filter(
+      ([width, height], index) =>
+        indexes.some((i) => i === index) &&
+        (testInfo.project.name === "chromium" ||
+          crossBrowserViewports.some(([w, h]) => w === width && h === height)),
+    );
+    const loginPage = await page.context().newPage();
+    await loginPage.route("**/api/v1/auth/me", (route) =>
+      route.fulfill({ status: 401, json: { detail: "Sign in required" } }),
+    );
+    for (const [width, height] of testedViewports) {
+      await loginPage.setViewportSize({ width, height });
+      await loginPage.goto("/");
+      await expect(
+        loginPage.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+      await expectNoDocumentOverflow(loginPage);
+    }
+    await loginPage.close();
 
-  await stubPages(page);
+    await stubPages(page);
 
-  for (const [width, height] of testedViewports) {
-    await page.setViewportSize({ width, height });
-    for (const route of routes) {
-      await page.goto(route);
-      await page.locator("main").waitFor();
-      await expectNoDocumentOverflow(page);
-      if (route === "/" && [320, 375, 430].includes(width)) {
-        const progressRows = page.locator(".dashboard-milestone-row");
-        await expect(progressRows).toHaveCount(2);
-        const layout = await progressRows.first().evaluate((row) => {
-          const progress = row.querySelector("progress");
-          if (!progress)
-            throw new Error("Milestone progress bar was not rendered");
-          const rowStyle = getComputedStyle(row);
-          const contentWidth =
-            row.clientWidth -
-            parseFloat(rowStyle.paddingLeft) -
-            parseFloat(rowStyle.paddingRight);
-          const progressRect = progress.getBoundingClientRect();
-          const nameRect = row
-            .querySelector(".dashboard-milestone-row-name")!
-            .getBoundingClientRect();
-          const countRect = row
-            .querySelector(".dashboard-milestone-row-count")!
-            .getBoundingClientRect();
-          const percentageRect = row
-            .querySelector(":scope > span:last-child")!
-            .getBoundingClientRect();
-          return {
-            contentWidth,
-            progressWidth: progressRect.width,
-            progressLeft: progressRect.left,
-            rowLeft: row.getBoundingClientRect().left,
-            nameWidth: nameRect.width,
-            countWidth: countRect.width,
-            percentageWidth: percentageRect.width,
-            rowRight: row.getBoundingClientRect().right,
-            percentageRight: percentageRect.right,
-          };
-        });
-        expect(
-          Math.abs(layout.progressWidth - layout.contentWidth),
-        ).toBeLessThan(2);
-        expect(layout.progressLeft).toBeGreaterThanOrEqual(layout.rowLeft);
-        expect(layout.nameWidth).toBeGreaterThan(0);
-        expect(layout.countWidth).toBeGreaterThan(0);
-        expect(layout.percentageWidth).toBeGreaterThan(0);
-        expect(layout.percentageRight).toBeLessThanOrEqual(layout.rowRight);
-      }
-      const heading = page.locator("main h2").first();
-      if (await heading.count()) {
-        const bounds = await heading.boundingBox();
-        expect(bounds?.x! + bounds?.width!).toBeLessThanOrEqual(width + 1);
-      }
-      if (width === 390 && route === "/") {
-        await page.screenshot({
-          path: testInfo.outputPath("dashboard-390.png"),
-          fullPage: true,
-        });
-      }
-      if (width === 390 && route === "/analytics") {
-        await expect(
-          page.getByRole("group", { name: /stacked bar chart/i }),
-        ).toBeVisible();
-        await page.screenshot({
-          path: testInfo.outputPath("analytics-390.png"),
-          fullPage: true,
-        });
-        await page
-          .getByRole("button", { name: "Open Jan 2026" })
-          .first()
-          .click();
-        await page.getByRole("button", { name: "Cumulative" }).click();
-        await expect(
-          page.getByRole("button", { name: "Cumulative" }),
-        ).toHaveAttribute("aria-pressed", "true");
+    for (const [width, height] of testedViewports) {
+      await page.setViewportSize({ width, height });
+      for (const route of routes) {
+        await page.goto(route);
+        await page.locator("main").waitFor();
         await expectNoDocumentOverflow(page);
-        await page.getByRole("tab", { name: "Drinking Trends" }).click();
-        await expect(
-          page.getByRole("grid", { name: /2026 daily activity/ }),
-        ).toBeVisible();
-        await expect(
-          page.getByRole("table", { name: /Check-ins by Weekday/ }),
-        ).toHaveCount(1);
-        await expect(
-          page.getByRole("table", { name: /Check-ins by Hour of Day/ }),
-        ).toHaveCount(1);
-        await expect(
-          page
-            .getByRole("table", { name: /Check-ins by Weekday/ })
-            .getByRole("row"),
-        ).toHaveCount(8);
-        await expect(
-          page
-            .getByRole("table", { name: /Check-ins by Hour of Day/ })
-            .getByRole("row"),
-        ).toHaveCount(25);
-        const weekdayHourGrid = page.getByRole("grid", {
-          name: /Check-in Activity by Weekday and Hour/,
-        });
-        await expect(weekdayHourGrid.getByRole("gridcell")).toHaveCount(168);
-        await weekdayHourGrid
-          .getByRole("gridcell", { name: /Monday, 12:00–12:59/ })
-          .click();
-        await expect(
-          page.getByRole("heading", { name: "Monday, 12:00–12:59" }),
-        ).toBeVisible();
-        await page
-          .getByRole("gridcell", { name: /Monday, 12:00–12:59/ })
-          .press("ArrowRight");
-        await expect(
-          page.getByRole("gridcell", { name: /Monday, 13:00–13:59/ }),
-        ).toBeFocused();
-        await expect(
-          page.getByRole("heading", { name: "Monday, 13:00–13:59" }),
-        ).toBeVisible();
-        const heatmapScroll = await weekdayHourGrid.evaluate((element) => ({
-          client: element.clientWidth,
-          scroll: element.scrollWidth,
-        }));
-        expect(heatmapScroll.scroll).toBeGreaterThan(heatmapScroll.client);
-        await expectNoDocumentOverflow(page);
-        const calendarWidth = await page
-          .locator(".calendar-scroll")
-          .evaluate((element) => ({
+        if (route === "/" && [320, 375, 430].includes(width)) {
+          const progressRows = page.locator(".dashboard-milestone-row");
+          await expect(progressRows).toHaveCount(2);
+          const layout = await progressRows.first().evaluate((row) => {
+            const progress = row.querySelector("progress");
+            if (!progress)
+              throw new Error("Milestone progress bar was not rendered");
+            const rowStyle = getComputedStyle(row);
+            const contentWidth =
+              row.clientWidth -
+              parseFloat(rowStyle.paddingLeft) -
+              parseFloat(rowStyle.paddingRight);
+            const progressRect = progress.getBoundingClientRect();
+            const nameRect = row
+              .querySelector(".dashboard-milestone-row-name")!
+              .getBoundingClientRect();
+            const countRect = row
+              .querySelector(".dashboard-milestone-row-count")!
+              .getBoundingClientRect();
+            const percentageRect = row
+              .querySelector(":scope > span:last-child")!
+              .getBoundingClientRect();
+            return {
+              contentWidth,
+              progressWidth: progressRect.width,
+              progressLeft: progressRect.left,
+              rowLeft: row.getBoundingClientRect().left,
+              nameWidth: nameRect.width,
+              countWidth: countRect.width,
+              percentageWidth: percentageRect.width,
+              rowRight: row.getBoundingClientRect().right,
+              percentageRight: percentageRect.right,
+            };
+          });
+          expect(
+            Math.abs(layout.progressWidth - layout.contentWidth),
+          ).toBeLessThan(2);
+          expect(layout.progressLeft).toBeGreaterThanOrEqual(layout.rowLeft);
+          expect(layout.nameWidth).toBeGreaterThan(0);
+          expect(layout.countWidth).toBeGreaterThan(0);
+          expect(layout.percentageWidth).toBeGreaterThan(0);
+          expect(layout.percentageRight).toBeLessThanOrEqual(layout.rowRight);
+        }
+        const heading = page.locator("main h2").first();
+        if (await heading.count()) {
+          const bounds = await heading.boundingBox();
+          expect(bounds?.x! + bounds?.width!).toBeLessThanOrEqual(width + 1);
+        }
+        if (width === 390 && route === "/") {
+          await page.screenshot({
+            path: testInfo.outputPath("dashboard-390.png"),
+            fullPage: true,
+          });
+        }
+        if (width === 390 && route === "/analytics") {
+          await expect(
+            page.getByRole("group", { name: /stacked bar chart/i }),
+          ).toBeVisible();
+          await page.screenshot({
+            path: testInfo.outputPath("analytics-390.png"),
+            fullPage: true,
+          });
+          await page
+            .getByRole("button", { name: "Open Jan 2026" })
+            .first()
+            .click();
+          await page.getByRole("button", { name: "Cumulative" }).click();
+          await expect(
+            page.getByRole("button", { name: "Cumulative" }),
+          ).toHaveAttribute("aria-pressed", "true");
+          await expectNoDocumentOverflow(page);
+          await page.getByRole("tab", { name: "Drinking Trends" }).click();
+          await expect(
+            page.getByRole("grid", { name: /2026 daily activity/ }),
+          ).toBeVisible();
+          await expect(
+            page.getByRole("table", { name: /Check-ins by Weekday/ }),
+          ).toHaveCount(1);
+          await expect(
+            page.getByRole("table", { name: /Check-ins by Hour of Day/ }),
+          ).toHaveCount(1);
+          await expect(
+            page
+              .getByRole("table", { name: /Check-ins by Weekday/ })
+              .getByRole("row"),
+          ).toHaveCount(8);
+          await expect(
+            page
+              .getByRole("table", { name: /Check-ins by Hour of Day/ })
+              .getByRole("row"),
+          ).toHaveCount(25);
+          const weekdayHourGrid = page.getByRole("grid", {
+            name: /Check-in Activity by Weekday and Hour/,
+          });
+          await expect(weekdayHourGrid.getByRole("gridcell")).toHaveCount(168);
+          await weekdayHourGrid
+            .getByRole("gridcell", { name: /Monday, 12:00–12:59/ })
+            .click();
+          await expect(
+            page.getByRole("heading", { name: "Monday, 12:00–12:59" }),
+          ).toBeVisible();
+          await page
+            .getByRole("gridcell", { name: /Monday, 12:00–12:59/ })
+            .press("ArrowRight");
+          await expect(
+            page.getByRole("gridcell", { name: /Monday, 13:00–13:59/ }),
+          ).toBeFocused();
+          await expect(
+            page.getByRole("heading", { name: "Monday, 13:00–13:59" }),
+          ).toBeVisible();
+          const heatmapScroll = await weekdayHourGrid.evaluate((element) => ({
             client: element.clientWidth,
             scroll: element.scrollWidth,
           }));
-        expect(calendarWidth.scroll).toBeGreaterThan(calendarWidth.client);
+          expect(heatmapScroll.scroll).toBeGreaterThan(heatmapScroll.client);
+          await expectNoDocumentOverflow(page);
+          const calendarWidth = await page
+            .locator(".calendar-scroll")
+            .evaluate((element) => ({
+              client: element.clientWidth,
+              scroll: element.scrollWidth,
+            }));
+          expect(calendarWidth.scroll).toBeGreaterThan(calendarWidth.client);
+        }
       }
     }
-  }
+  });
+}
 
+test("Analytics stays mounted through rotation and interaction", async ({
+  page,
+}) => {
+  await stubPages(page);
   // Keep Analytics mounted throughout rotation and interaction.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/analytics");

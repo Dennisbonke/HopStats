@@ -1,5 +1,7 @@
+import { test } from "./api-fixtures";
+import { normalizeHexTokens } from "./color-tokens";
 import { stubExplorerOptions } from "./explorer-option-fixtures";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 const longBeerName =
   "Imperial Double Dry Hopped Pale Ale with a Remarkably Long Seasonal Release Name That Should Wrap on Narrow Screens";
@@ -976,6 +978,12 @@ async function expectReadable(text: Locator, label: string) {
 async function expectNoDocumentOverflow(page: Page) {
   const measurement = await page.evaluate(() => {
     const viewportWidth = document.documentElement.clientWidth;
+    const documentWidth = document.documentElement.scrollWidth;
+    const overflow = documentWidth - viewportWidth;
+    // Successful checks need only document width. Keep the full DOM/style scan
+    // for failures so chart-heavy pages do not pay for unused diagnostics.
+    if (overflow <= 1)
+      return { overflow, viewportWidth, documentWidth, offenders: [] };
     const offenders = Array.from(
       document.body.querySelectorAll<HTMLElement>("*"),
     )
@@ -1001,9 +1009,9 @@ async function expectNoDocumentOverflow(page: Page) {
       })
       .slice(0, 8);
     return {
-      overflow: document.documentElement.scrollWidth - viewportWidth,
+      overflow,
       viewportWidth,
-      documentWidth: document.documentElement.scrollWidth,
+      documentWidth,
       offenders,
     };
   });
@@ -1464,7 +1472,7 @@ test("document and Explorer use the shared semantic palette", async ({
           background: style.backgroundColor,
         };
       });
-    expect(beerCardSurface).toEqual({
+    expect(normalizeHexTokens(beerCardSurface)).toEqual({
       colorScheme: expected.controlScheme,
       surfaceToken: colorScheme === "dark" ? "#172533" : "#ffffff",
       background: expected.surface,
@@ -1518,7 +1526,7 @@ test("document and Explorer use the shared semantic palette", async ({
           .trim(),
       };
     });
-    expect(scopedPalette).toEqual(
+    expect(normalizeHexTokens(scopedPalette)).toEqual(
       colorScheme === "light"
         ? {
             primaryAction: "#176b4d",
@@ -1551,7 +1559,7 @@ test("document and Explorer use the shared semantic palette", async ({
         surfaceToken: style.getPropertyValue("--color-surface").trim(),
       };
     });
-    expect(rootPalette).toEqual(
+    expect(normalizeHexTokens(rootPalette)).toEqual(
       colorScheme === "light"
         ? {
             colorScheme,
@@ -1956,9 +1964,9 @@ test("Dashboard and shell themes stay readable and responsive", async ({
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    await page.goto("/");
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/");
       await expect(
         page.getByRole("heading", { name: "Your beer journey" }),
       ).toBeVisible();
@@ -2082,8 +2090,10 @@ test("Dashboard and shell themes stay readable and responsive", async ({
       } else {
         await expect(page.getByRole("link", { name: "Imports" })).toBeVisible();
       }
-
-      await page.goto("/analytics");
+    }
+    await page.goto("/analytics");
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
       await expect(page.getByText("Check-in Breakdown")).toBeVisible();
       await expectNoDocumentOverflow(page);
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
@@ -2171,26 +2181,26 @@ test("login surface uses semantic themes, associated labels, and readable errors
   }
 });
 
-test("Analytics charts keep controls, labels, and legends usable across viewports", async ({
-  page,
-}) => {
-  await stubApplication(
-    page,
-    analyticsResponsiveCheckins,
-    analyticsResponsiveTrends,
-  );
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const width of [320, 390, 768, 1280]) {
+    test(`Analytics charts keep controls, labels, and legends usable across viewports ${width}px ${colorScheme}`, async ({
+      page,
+    }) => {
+      await stubApplication(
+        page,
+        analyticsResponsiveCheckins,
+        analyticsResponsiveTrends,
+      );
 
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    await page.goto(
-      "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
-    );
-    await expect(page.getByText("Check-in Breakdown")).toBeVisible();
-    await expect(page.locator(".app")).toHaveClass(/theme-aware/);
-    await expect(page.locator(".app")).toHaveCSS("color-scheme", colorScheme);
-    await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+      await page.emulateMedia({ colorScheme });
+      await page.goto(
+        "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
+      );
+      await expect(page.getByText("Check-in Breakdown")).toBeVisible();
+      await expect(page.locator(".app")).toHaveClass(/theme-aware/);
+      await expect(page.locator(".app")).toHaveCSS("color-scheme", colorScheme);
+      await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
 
-    for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({
         width,
         height: width === 1280 ? 800 : 844,
@@ -2361,193 +2371,27 @@ test("Analytics charts keep controls, labels, and legends usable across viewport
       }
       await expectNoDocumentOverflow(page);
       await page.getByRole("tab", { name: "Overview" }).click();
-    }
+    });
   }
-});
+}
 
-test("touch taps pin Analytics and Drinking Trends tooltips without breaking hover or scroll", async ({
-  browser,
-  browserName,
-}) => {
-  test.skip(
-    browserName === "firefox",
-    "Firefox has no native Playwright touch emulation; pointer geometry, mouse and keyboard are tested separately",
-  );
-  for (const colorScheme of ["light", "dark"] as const) {
-    const context = await browser.newContext({
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`touch taps pin Analytics and Drinking Trends tooltips without breaking hover or scroll ${colorScheme}`, async ({
+    apiContext,
+    browserName,
+  }) => {
+    test.skip(
+      browserName === "firefox",
+      "Firefox has no native Playwright touch emulation; pointer geometry, mouse and keyboard are tested separately",
+    );
+    const context = await apiContext({
       baseURL: "http://127.0.0.1:5173",
       viewport: { width: 390, height: 844 },
       hasTouch: true,
       colorScheme,
     });
     const page = await context.newPage();
-    try {
-      await recordChartInputs(page);
-      await stubApplication(
-        page,
-        analyticsResponsiveCheckins,
-        analyticsResponsiveTrends,
-      );
-      await page.goto(
-        "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
-      );
-      const tooltip = page.locator(
-        "body > .recharts-tooltip-wrapper:visible .analytics-tooltip",
-      );
-      const tap = async (locator: Locator) => {
-        const point = await visibleBarPoint(locator);
-        await page.touchscreen.tap(point.x, point.y);
-      };
-      const tapOutsideChart = async (chart: Locator) => {
-        const box = await chart.boundingBox();
-        const viewport = page.viewportSize();
-        expect(box).not.toBeNull();
-        expect(viewport).not.toBeNull();
-        const candidates = [
-          [2, 2],
-          [2, viewport!.height - 2],
-          [viewport!.width - 2, 2],
-          [viewport!.width - 2, viewport!.height - 2],
-          [viewport!.width / 2, 2],
-          [viewport!.width / 2, viewport!.height - 2],
-        ];
-        const point = candidates.find(
-          ([x, y]) =>
-            x < box!.x ||
-            x > box!.x + box!.width ||
-            y < box!.y ||
-            y > box!.y + box!.height,
-        );
-        expect(
-          point,
-          "a viewport point outside the chart is available",
-        ).toBeDefined();
-        await page.touchscreen.tap(point![0], point![1]);
-      };
-
-      await page.goto("/");
-      const dashboardChart = page.locator(".dashboard-chart");
-      const dashboardBar = dashboardChart
-        .locator(".recharts-bar-rectangle")
-        .first();
-      await expect(dashboardBar).toBeVisible();
-      await tap(dashboardBar);
-      await expect(tooltip).toBeVisible();
-      await expect(tooltip).toContainText("discoveries");
-      await expect(tooltip).toHaveCSS(
-        "background-color",
-        colorScheme === "dark" ? "rgb(11, 18, 26)" : "rgb(23, 32, 51)",
-      );
-      await tapOutsideChart(dashboardChart);
-      await expect(tooltip).toBeHidden();
-
-      await page.goto(
-        "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
-      );
-
-      const breakdown = page
-        .locator(".analytics-chart-panel")
-        .filter({ hasText: "Check-in Breakdown" });
-      const breakdownBars = breakdown.locator(".recharts-bar-rectangle");
-      await expect(breakdownBars.first()).toBeVisible();
-      await tap(breakdownBars.nth(0));
-      await page.waitForTimeout(1200);
-      await expect(
-        tooltip,
-        await page.evaluate(() =>
-          JSON.stringify(
-            (window as unknown as { chartInputTrace: unknown[] })
-              .chartInputTrace,
-          ),
-        ),
-      ).toBeVisible();
-      await expect(tooltip).toContainText("Jan 2026");
-      await expect(page).not.toHaveURL(/zoom=/);
-      await page.mouse.move(8, 8);
-      await page.waitForTimeout(100);
-      await expect(tooltip).toContainText("Jan 2026");
-      await expect(tooltip).toHaveCSS(
-        "background-color",
-        colorScheme === "dark" ? "rgb(11, 18, 26)" : "rgb(23, 32, 51)",
-      );
-      const firstPointText = await tooltip.textContent();
-      await tap(breakdownBars.nth(4));
-      await expect.poll(() => tooltip.textContent()).not.toBe(firstPointText);
-
-      await tapOutsideChart(breakdown.locator(".chart-canvas"));
-      await expect(tooltip).toBeHidden();
-      await tap(breakdownBars.nth(0));
-      await expect(tooltip).toContainText("Jan 2026");
-      await page
-        .locator(".analytics-filters")
-        .getByLabel("Reporting period")
-        .selectOption("last_30");
-      await expect(tooltip).toBeHidden();
-
-      await page.getByRole("tab", { name: "Drinking Trends" }).click();
-      const hourly = page
-        .locator(".distribution-chart")
-        .filter({ hasText: "Check-ins by Hour of Day" });
-      const hourlyBars = hourly.locator(".recharts-bar-rectangle");
-      await expect(hourlyBars.first()).toBeVisible();
-      await tap(hourlyBars.nth(0));
-      await expect(tooltip).toBeVisible();
-      await expect(tooltip).toContainText("00:00");
-      await tap(hourlyBars.nth(2));
-      await expect(tooltip).toContainText("02:00");
-      await tapOutsideChart(hourly.locator(".distribution-canvas"));
-      await expect(tooltip).toBeHidden();
-      await tap(hourlyBars.nth(0));
-      await expect(tooltip).toContainText("00:00");
-      await page
-        .locator(".analytics-filters")
-        .getByLabel("Reporting period")
-        .selectOption("last_90");
-      await expect(tooltip).toBeHidden();
-
-      await expect(hourly.locator(".distribution-canvas")).toHaveCSS(
-        "touch-action",
-        "auto",
-      );
-
-      await page.setViewportSize({ width: 1280, height: 800 });
-      const hoverBar = page
-        .locator(".distribution-chart")
-        .filter({ hasText: "Check-ins by Hour of Day" })
-        .locator(".recharts-bar-rectangle")
-        .first();
-      await expect(hoverBar).toBeVisible();
-      await expect(async () => {
-        const point = await visibleBarPoint(hoverBar);
-        await page.mouse.move(point.x, point.y);
-        await expect(tooltip).toBeVisible();
-        await expect(tooltip).toContainText("00:00");
-      }).toPass({ timeout: 5000 });
-      await page.mouse.move(5, 5);
-      await expect(tooltip).toBeHidden();
-    } finally {
-      await context.close();
-    }
-  }
-});
-
-test("Analytics touch swipe and cancellation leave later chart clicks intact", async ({
-  browser,
-  browserName,
-}) => {
-  test.skip(
-    browserName !== "chromium",
-    "Touch swipe injection uses Chromium CDP",
-  );
-
-  const context = await browser.newContext({
-    baseURL: "http://127.0.0.1:5173",
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-  });
-  const page = await context.newPage();
-
-  try {
+    await recordChartInputs(page);
     await stubApplication(
       page,
       analyticsResponsiveCheckins,
@@ -2556,132 +2400,289 @@ test("Analytics touch swipe and cancellation leave later chart clicks intact", a
     await page.goto(
       "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
     );
-    const chart = page
-      .locator(".analytics-chart-panel")
-      .filter({ hasText: "Check-in Breakdown" });
-    const bars = chart.locator(".recharts-bar-rectangle");
     const tooltip = page.locator(
       "body > .recharts-tooltip-wrapper:visible .analytics-tooltip",
     );
-    await expect(bars.first()).toBeVisible();
-    await chart.scrollIntoViewIfNeeded();
-    let stableBox: {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    } | null = null;
-    await expect
-      .poll(async () => {
-        stableBox = await bars.first().boundingBox();
-        return !!stableBox && stableBox.width > 0 && stableBox.height > 0;
-      })
-      .toBe(true);
-    expect(stableBox).not.toBeNull();
-    const point = {
-      x: stableBox!.x + stableBox!.width / 2,
-      y: stableBox!.y + stableBox!.height / 2,
+    const tap = async (locator: Locator) => {
+      const point = await visibleBarPoint(locator);
+      await page.touchscreen.tap(point.x, point.y);
     };
-    const cdp = await context.newCDPSession(page);
-    const scrollBefore = await page.evaluate(() => window.scrollY);
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ id: 1, ...point }],
-    });
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchMove",
-      touchPoints: [{ id: 1, x: point.x, y: point.y - 160 }],
-    });
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    });
-    await expect
-      .poll(() => page.evaluate(() => window.scrollY))
-      .toBeGreaterThan(scrollBefore);
-    await expect(tooltip).toBeHidden();
-    await expect(page).not.toHaveURL(/zoom=/);
-
-    const scroller = chart.locator(".chart-scroll");
-    await scroller.evaluate((element) =>
-      element.scrollIntoView({ block: "center" }),
-    );
-    const scrollBox = await scroller.boundingBox();
-    expect(scrollBox).not.toBeNull();
-    const horizontalStart = {
-      x: scrollBox!.x + scrollBox!.width - 20,
-      y: scrollBox!.y + 35,
+    const tapOutsideChart = async (chart: Locator) => {
+      const box = await chart.boundingBox();
+      const viewport = page.viewportSize();
+      expect(box).not.toBeNull();
+      expect(viewport).not.toBeNull();
+      const candidates = [
+        [2, 2],
+        [2, viewport!.height - 2],
+        [viewport!.width - 2, 2],
+        [viewport!.width - 2, viewport!.height - 2],
+        [viewport!.width / 2, 2],
+        [viewport!.width / 2, viewport!.height - 2],
+      ];
+      const point = candidates.find(
+        ([x, y]) =>
+          x < box!.x ||
+          x > box!.x + box!.width ||
+          y < box!.y ||
+          y > box!.y + box!.height,
+      );
+      expect(
+        point,
+        "a viewport point outside the chart is available",
+      ).toBeDefined();
+      await page.touchscreen.tap(point![0], point![1]);
     };
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ id: 1, ...horizontalStart }],
-    });
-    for (const distance of [40, 80, 120]) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [
-          { id: 1, x: horizontalStart.x - distance, y: horizontalStart.y },
-        ],
-      });
-      await page.waitForTimeout(50);
-    }
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    });
-    await expect
-      .poll(() => scroller.evaluate((element) => element.scrollLeft))
-      .toBeGreaterThan(20);
-    await expect(tooltip).toBeHidden();
-    await expect(page).not.toHaveURL(/zoom=/);
 
-    await expect(async () => {
-      await bars.first().scrollIntoViewIfNeeded();
-      await expect(bars.first()).toBeInViewport();
-    }).toPass();
-    await bars.first().hover();
+    await page.goto("/");
+    const dashboardChart = page.locator(".dashboard-chart");
+    const dashboardBar = dashboardChart
+      .locator(".recharts-bar-rectangle")
+      .first();
+    await expect(dashboardBar).toBeVisible();
+    await tap(dashboardBar);
     await expect(tooltip).toBeVisible();
-    await bars.first().click();
-    await expect(page).toHaveURL(/zoom=month/);
+    await expect(tooltip).toContainText("discoveries");
+    await expect(tooltip).toHaveCSS(
+      "background-color",
+      colorScheme === "dark" ? "rgb(11, 18, 26)" : "rgb(23, 32, 51)",
+    );
+    await tapOutsideChart(dashboardChart);
+    await expect(tooltip).toBeHidden();
 
     await page.goto(
       "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
     );
-    await expect(bars.first()).toBeVisible();
+
+    const breakdown = page
+      .locator(".analytics-chart-panel")
+      .filter({ hasText: "Check-in Breakdown" });
+    const breakdownBars = breakdown.locator(".recharts-bar-rectangle");
+    await expect(breakdownBars.first()).toBeVisible();
+    await tap(breakdownBars.nth(0));
+    await page.waitForTimeout(1200);
+    await expect(
+      tooltip,
+      await page.evaluate(() =>
+        JSON.stringify(
+          (window as unknown as { chartInputTrace: unknown[] }).chartInputTrace,
+        ),
+      ),
+    ).toBeVisible();
+    await expect(tooltip).toContainText("Jan 2026");
+    await expect(page).not.toHaveURL(/zoom=/);
+    await page.mouse.move(8, 8);
+    await page.waitForTimeout(100);
+    await expect(tooltip).toContainText("Jan 2026");
+    await expect(tooltip).toHaveCSS(
+      "background-color",
+      colorScheme === "dark" ? "rgb(11, 18, 26)" : "rgb(23, 32, 51)",
+    );
+    const firstPointText = await tooltip.textContent();
+    await tap(breakdownBars.nth(4));
+    await expect.poll(() => tooltip.textContent()).not.toBe(firstPointText);
+
+    await tapOutsideChart(breakdown.locator(".chart-canvas"));
+    await expect(tooltip).toBeHidden();
+    await tap(breakdownBars.nth(0));
+    await expect(tooltip).toContainText("Jan 2026");
+    await page
+      .locator(".analytics-filters")
+      .getByLabel("Reporting period")
+      .selectOption("last_30");
+    await expect(tooltip).toBeHidden();
+
+    await page.getByRole("tab", { name: "Drinking Trends" }).click();
+    const hourly = page
+      .locator(".distribution-chart")
+      .filter({ hasText: "Check-ins by Hour of Day" });
+    const hourlyBars = hourly.locator(".recharts-bar-rectangle");
+    await expect(hourlyBars.first()).toBeVisible();
+    await tap(hourlyBars.nth(0));
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText("00:00");
+    await tap(hourlyBars.nth(2));
+    await expect(tooltip).toContainText("02:00");
+    await tapOutsideChart(hourly.locator(".distribution-canvas"));
+    await expect(tooltip).toBeHidden();
+    await tap(hourlyBars.nth(0));
+    await expect(tooltip).toContainText("00:00");
+    await page
+      .locator(".analytics-filters")
+      .getByLabel("Reporting period")
+      .selectOption("last_90");
+    await expect(tooltip).toBeHidden();
+
+    await expect(hourly.locator(".distribution-canvas")).toHaveCSS(
+      "touch-action",
+      "auto",
+    );
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const hoverBar = page
+      .locator(".distribution-chart")
+      .filter({ hasText: "Check-ins by Hour of Day" })
+      .locator(".recharts-bar-rectangle")
+      .first();
+    await expect(hoverBar).toBeVisible();
     await expect(async () => {
-      await bars.first().scrollIntoViewIfNeeded();
-      await expect(bars.first()).toBeInViewport();
-    }).toPass();
-    const cancelBox = await bars.first().boundingBox();
-    expect(cancelBox).not.toBeNull();
+      const point = await visibleBarPoint(hoverBar);
+      await page.mouse.move(point.x, point.y);
+      await expect(tooltip).toBeVisible();
+      await expect(tooltip).toContainText("00:00");
+    }).toPass({ timeout: 5000 });
+    await page.mouse.move(5, 5);
+    await expect(tooltip).toBeHidden();
+  });
+}
+
+test("Analytics touch swipe and cancellation leave later chart clicks intact", async ({
+  apiContext,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "Touch swipe injection uses Chromium CDP",
+  );
+
+  const context = await apiContext({
+    baseURL: "http://127.0.0.1:5173",
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+
+  await stubApplication(
+    page,
+    analyticsResponsiveCheckins,
+    analyticsResponsiveTrends,
+  );
+  await page.goto(
+    "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
+  );
+  const chart = page
+    .locator(".analytics-chart-panel")
+    .filter({ hasText: "Check-in Breakdown" });
+  const bars = chart.locator(".recharts-bar-rectangle");
+  const tooltip = page.locator(
+    "body > .recharts-tooltip-wrapper:visible .analytics-tooltip",
+  );
+  await expect(bars.first()).toBeVisible();
+  await chart.scrollIntoViewIfNeeded();
+  let stableBox: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null = null;
+  await expect
+    .poll(async () => {
+      stableBox = await bars.first().boundingBox();
+      return !!stableBox && stableBox.width > 0 && stableBox.height > 0;
+    })
+    .toBe(true);
+  expect(stableBox).not.toBeNull();
+  const point = {
+    x: stableBox!.x + stableBox!.width / 2,
+    y: stableBox!.y + stableBox!.height / 2,
+  };
+  const cdp = await context.newCDPSession(page);
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ id: 1, ...point }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ id: 1, x: point.x, y: point.y - 160 }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(scrollBefore);
+  await expect(tooltip).toBeHidden();
+  await expect(page).not.toHaveURL(/zoom=/);
+
+  const scroller = chart.locator(".chart-scroll");
+  await scroller.evaluate((element) =>
+    element.scrollIntoView({ block: "center" }),
+  );
+  const scrollBox = await scroller.boundingBox();
+  expect(scrollBox).not.toBeNull();
+  const horizontalStart = {
+    x: scrollBox!.x + scrollBox!.width - 20,
+    y: scrollBox!.y + 35,
+  };
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ id: 1, ...horizontalStart }],
+  });
+  for (const distance of [40, 80, 120]) {
     await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
+      type: "touchMove",
       touchPoints: [
-        {
-          id: 1,
-          x: cancelBox!.x + cancelBox!.width / 2,
-          y: cancelBox!.y + cancelBox!.height / 2,
-        },
+        { id: 1, x: horizontalStart.x - distance, y: horizontalStart.y },
       ],
     });
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchCancel",
-      touchPoints: [],
-    });
-    await expect(tooltip).toBeHidden();
-    await expect(page).not.toHaveURL(/zoom=/);
-
-    await expect(async () => {
-      await bars.first().scrollIntoViewIfNeeded();
-      await expect(bars.first()).toBeInViewport();
-    }).toPass();
-    await bars.first().hover();
-    await expect(tooltip).toBeVisible();
-    await bars.first().click();
-    await expect(page).toHaveURL(/zoom=month/);
-  } finally {
-    await context.close();
+    await page.waitForTimeout(50);
   }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect
+    .poll(() => scroller.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(20);
+  await expect(tooltip).toBeHidden();
+  await expect(page).not.toHaveURL(/zoom=/);
+
+  await expect(async () => {
+    await bars.first().scrollIntoViewIfNeeded();
+    await expect(bars.first()).toBeInViewport();
+  }).toPass();
+  await bars.first().hover();
+  await expect(tooltip).toBeVisible();
+  await bars.first().click();
+  await expect(page).toHaveURL(/zoom=month/);
+
+  await page.goto(
+    "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
+  );
+  await expect(bars.first()).toBeVisible();
+  await expect(async () => {
+    await bars.first().scrollIntoViewIfNeeded();
+    await expect(bars.first()).toBeInViewport();
+  }).toPass();
+  const cancelBox = await bars.first().boundingBox();
+  expect(cancelBox).not.toBeNull();
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      {
+        id: 1,
+        x: cancelBox!.x + cancelBox!.width / 2,
+        y: cancelBox!.y + cancelBox!.height / 2,
+      },
+    ],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchCancel",
+    touchPoints: [],
+  });
+  await expect(tooltip).toBeHidden();
+  await expect(page).not.toHaveURL(/zoom=/);
+
+  await expect(async () => {
+    await bars.first().scrollIntoViewIfNeeded();
+    await expect(bars.first()).toBeInViewport();
+  }).toPass();
+  await bars.first().hover();
+  await expect(tooltip).toBeVisible();
+  await bars.first().click();
+  await expect(page).toHaveURL(/zoom=month/);
 });
 
 test("Analytics mouse and keyboard drilldown remain available", async ({
@@ -2728,131 +2729,141 @@ test("Analytics mouse and keyboard drilldown remain available", async ({
   await expect(page).toHaveURL(/zoom=month/);
 });
 
-test("Analytics tooltips stay readable and inside the viewport at chart edges", async ({
-  page,
-}) => {
-  await stubApplication(
-    page,
-    analyticsResponsiveCheckins,
-    analyticsResponsiveTrends,
-  );
-
-  const inspectEdgeBar = async (
-    bar: Locator,
-    expectedText: string,
-    viewport: { width: number; height: number },
-    context: string,
-    colorScheme: "light" | "dark",
-    edge?: "top" | "bottom",
-  ) => {
-    let barBox: Awaited<ReturnType<Locator["boundingBox"]>> = (
-      await visibleBarPoint(bar)
-    ).box;
-    if (edge) {
-      const targetY = edge === "top" ? 18 : viewport.height - 18;
-      await page.evaluate(
-        ({ currentY, targetY }) => window.scrollBy(0, currentY - targetY),
-        { currentY: barBox!.y + barBox!.height / 2, targetY },
+for (const colorScheme of ["light", "dark"] as const) {
+  for (const width of [320, 390, 768, 1280]) {
+    test(`Analytics tooltips stay readable and inside the viewport at chart edges ${width}px ${colorScheme}`, async ({
+      page,
+    }) => {
+      await stubApplication(
+        page,
+        analyticsResponsiveCheckins,
+        analyticsResponsiveTrends,
       );
-      await expect
-        .poll(async () => {
-          barBox = await bar.boundingBox();
-          return !!barBox && barBox.width > 0 && barBox.height > 0;
-        })
-        .toBe(true);
-      expect(barBox).not.toBeNull();
-    }
-    const pointer = {
-      x: barBox!.x + barBox!.width / 2,
-      y: barBox!.y + barBox!.height / 2,
-    };
-    await page.mouse.move(pointer.x, pointer.y);
-    const tooltip = page
-      .locator("body > .recharts-tooltip-wrapper:visible .analytics-tooltip")
-      .filter({ hasText: expectedText });
-    await expect(tooltip).toBeVisible();
-    await expect(tooltip).toContainText(expectedText);
-    const geometry = await tooltip.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        contentWidth: element.clientWidth,
-        contentHeight: element.clientHeight,
-        scrollWidth: element.scrollWidth,
-        scrollHeight: element.scrollHeight,
-        background: getComputedStyle(element).backgroundColor,
-        foreground: getComputedStyle(element).color,
-        border: getComputedStyle(element).borderTopColor,
-        tooltipToken: getComputedStyle(element)
-          .getPropertyValue("--color-chart-tooltip-surface")
-          .trim(),
-        bodyTooltipToken: getComputedStyle(document.body)
-          .getPropertyValue("--color-chart-tooltip-surface")
-          .trim(),
-        colorScheme: getComputedStyle(element).colorScheme,
-        hasThemeBoundary: element.classList.contains("theme-aware"),
-        bodyHasThemeBoundary: document.body.classList.contains("theme-aware"),
-        wrapperPosition: getComputedStyle(element.parentElement!).position,
-        wrapperZIndex: getComputedStyle(element.parentElement!).zIndex,
-        portalTarget: element.parentElement?.parentElement === document.body,
-        insideClippedCard: element.closest(".distribution-chart") !== null,
-      };
-    });
-    expect(geometry.left, context).toBeGreaterThanOrEqual(0);
-    expect(geometry.top, context).toBeGreaterThanOrEqual(0);
-    expect(geometry.right, context).toBeLessThanOrEqual(viewport.width + 1);
-    expect(geometry.bottom, context).toBeLessThanOrEqual(viewport.height + 1);
-    expect(geometry.width, context).toBeLessThanOrEqual(viewport.width - 15);
-    expect(geometry.contentWidth, context).toBeGreaterThan(0);
-    expect(geometry.scrollWidth, context).toBeLessThanOrEqual(
-      geometry.contentWidth + 1,
-    );
-    expect(geometry.scrollHeight, context).toBeLessThanOrEqual(
-      geometry.contentHeight + 1,
-    );
-    expect(geometry.background, context).toBe(
-      colorScheme === "dark" ? "rgb(11, 18, 26)" : "rgb(23, 32, 51)",
-    );
-    expect(geometry.foreground, context).toBe(
-      colorScheme === "dark" ? "rgb(241, 245, 249)" : "rgb(255, 255, 255)",
-    );
-    expect(geometry.border, context).toBe(
-      colorScheme === "dark" ? "rgb(113, 128, 150)" : "rgb(100, 116, 139)",
-    );
-    expect(geometry.tooltipToken, context).toBe(
-      colorScheme === "dark" ? "#0b121a" : "#172033",
-    );
-    expect(geometry.bodyTooltipToken, context).toBe(
-      colorScheme === "dark" ? "#0b121a" : "#172033",
-    );
-    expect(geometry.colorScheme, context).toBe(colorScheme);
-    expect(geometry.hasThemeBoundary, context).toBe(true);
-    expect(geometry.bodyHasThemeBoundary, context).toBe(false);
-    expect(geometry.wrapperPosition, context).toBe("fixed");
-    expect(Number(geometry.wrapperZIndex), context).toBeGreaterThanOrEqual(30);
-    expect(geometry.portalTarget, context).toBe(true);
-    expect(geometry.insideClippedCard, context).toBe(false);
-    expect(
-      pointer.x < geometry.left ||
-        pointer.x > geometry.right ||
-        pointer.y < geometry.top ||
-        pointer.y > geometry.bottom,
-      `${context} tooltip should leave the pointer visible`,
-    ).toBe(true);
-    await expectReadable(tooltip, context);
-    await expectNoDocumentOverflow(page);
-  };
 
-  for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
-    await page.goto(
-      "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
-    );
-    for (const width of [320, 390, 768, 1280]) {
+      const inspectEdgeBar = async (
+        bar: Locator,
+        expectedText: string,
+        viewport: { width: number; height: number },
+        context: string,
+        colorScheme: "light" | "dark",
+        edge?: "top" | "bottom",
+      ) => {
+        let barBox: Awaited<ReturnType<Locator["boundingBox"]>> = (
+          await visibleBarPoint(bar)
+        ).box;
+        if (edge) {
+          const targetY = edge === "top" ? 18 : viewport.height - 18;
+          await page.evaluate(
+            ({ currentY, targetY }) => window.scrollBy(0, currentY - targetY),
+            { currentY: barBox!.y + barBox!.height / 2, targetY },
+          );
+          await expect
+            .poll(async () => {
+              barBox = await bar.boundingBox();
+              return !!barBox && barBox.width > 0 && barBox.height > 0;
+            })
+            .toBe(true);
+          expect(barBox).not.toBeNull();
+        }
+        const pointer = {
+          x: barBox!.x + barBox!.width / 2,
+          y: barBox!.y + barBox!.height / 2,
+        };
+        await page.mouse.move(pointer.x, pointer.y);
+        const tooltip = page
+          .locator(
+            "body > .recharts-tooltip-wrapper:visible .analytics-tooltip",
+          )
+          .filter({ hasText: expectedText });
+        await expect(tooltip).toBeVisible();
+        await expect(tooltip).toContainText(expectedText);
+        const geometry = await tooltip.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            contentWidth: element.clientWidth,
+            contentHeight: element.clientHeight,
+            scrollWidth: element.scrollWidth,
+            scrollHeight: element.scrollHeight,
+            background: getComputedStyle(element).backgroundColor,
+            foreground: getComputedStyle(element).color,
+            border: getComputedStyle(element).borderTopColor,
+            tooltipToken: getComputedStyle(element)
+              .getPropertyValue("--color-chart-tooltip-surface")
+              .trim(),
+            bodyTooltipToken: getComputedStyle(document.body)
+              .getPropertyValue("--color-chart-tooltip-surface")
+              .trim(),
+            colorScheme: getComputedStyle(element).colorScheme,
+            hasThemeBoundary: element.classList.contains("theme-aware"),
+            bodyHasThemeBoundary:
+              document.body.classList.contains("theme-aware"),
+            wrapperPosition: getComputedStyle(element.parentElement!).position,
+            wrapperZIndex: getComputedStyle(element.parentElement!).zIndex,
+            portalTarget:
+              element.parentElement?.parentElement === document.body,
+            insideClippedCard: element.closest(".distribution-chart") !== null,
+          };
+        });
+        expect(geometry.left, context).toBeGreaterThanOrEqual(0);
+        expect(geometry.top, context).toBeGreaterThanOrEqual(0);
+        expect(geometry.right, context).toBeLessThanOrEqual(viewport.width + 1);
+        expect(geometry.bottom, context).toBeLessThanOrEqual(
+          viewport.height + 1,
+        );
+        expect(geometry.width, context).toBeLessThanOrEqual(
+          viewport.width - 15,
+        );
+        expect(geometry.contentWidth, context).toBeGreaterThan(0);
+        expect(geometry.scrollWidth, context).toBeLessThanOrEqual(
+          geometry.contentWidth + 1,
+        );
+        expect(geometry.scrollHeight, context).toBeLessThanOrEqual(
+          geometry.contentHeight + 1,
+        );
+        expect(geometry.background, context).toBe(
+          colorScheme === "dark" ? "rgb(11, 18, 26)" : "rgb(23, 32, 51)",
+        );
+        expect(geometry.foreground, context).toBe(
+          colorScheme === "dark" ? "rgb(241, 245, 249)" : "rgb(255, 255, 255)",
+        );
+        expect(geometry.border, context).toBe(
+          colorScheme === "dark" ? "rgb(113, 128, 150)" : "rgb(100, 116, 139)",
+        );
+        expect(geometry.tooltipToken, context).toBe(
+          colorScheme === "dark" ? "#0b121a" : "#172033",
+        );
+        expect(geometry.bodyTooltipToken, context).toBe(
+          colorScheme === "dark" ? "#0b121a" : "#172033",
+        );
+        expect(geometry.colorScheme, context).toBe(colorScheme);
+        expect(geometry.hasThemeBoundary, context).toBe(true);
+        expect(geometry.bodyHasThemeBoundary, context).toBe(false);
+        expect(geometry.wrapperPosition, context).toBe("fixed");
+        expect(Number(geometry.wrapperZIndex), context).toBeGreaterThanOrEqual(
+          30,
+        );
+        expect(geometry.portalTarget, context).toBe(true);
+        expect(geometry.insideClippedCard, context).toBe(false);
+        expect(
+          pointer.x < geometry.left ||
+            pointer.x > geometry.right ||
+            pointer.y < geometry.top ||
+            pointer.y > geometry.bottom,
+          `${context} tooltip should leave the pointer visible`,
+        ).toBe(true);
+        await expectReadable(tooltip, context);
+        await expectNoDocumentOverflow(page);
+      };
+
+      await page.emulateMedia({ colorScheme });
+      await page.goto(
+        "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
+      );
       const viewport = { width, height: width === 1280 ? 800 : 844 };
       await page.setViewportSize(viewport);
       const breakdown = page
@@ -2927,58 +2938,54 @@ test("Analytics tooltips stay readable and inside the viewport at chart edges", 
         await page.setViewportSize(viewport);
       }
       await page.getByRole("tab", { name: "Overview" }).click();
-    }
+    });
   }
-});
+}
 
 test("Analytics touch tooltips remain positioned at 320px", async ({
-  browser,
+  apiContext,
   browserName,
 }) => {
   test.skip(
     browserName === "firefox",
     "Firefox has no native Playwright touch emulation",
   );
-  const context = await browser.newContext({
+  const context = await apiContext({
     viewport: { width: 320, height: 844 },
     hasTouch: true,
   });
   const page = await context.newPage();
 
-  try {
-    await stubApplication(
-      page,
-      analyticsResponsiveCheckins,
-      analyticsResponsiveTrends,
-    );
-    await page.goto(
-      "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
-    );
+  await stubApplication(
+    page,
+    analyticsResponsiveCheckins,
+    analyticsResponsiveTrends,
+  );
+  await page.goto(
+    "/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=month",
+  );
 
-    const breakdown = page
-      .locator(".analytics-chart-panel")
-      .filter({ hasText: "Check-in Breakdown" });
-    await expect(breakdown.locator(".recharts-bar-rectangle")).toHaveCount(24);
-    await breakdown.scrollIntoViewIfNeeded();
-    const firstBar = breakdown.locator(".recharts-bar-rectangle").first();
-    const tapPoint = await visibleBarPoint(firstBar);
-    await page.touchscreen.tap(tapPoint.x, tapPoint.y);
-    const tooltip = page
-      .locator("body > .recharts-tooltip-wrapper:visible .analytics-tooltip")
-      .filter({ hasText: "Jan 2026" });
-    await expect(tooltip).toBeVisible();
-    await expect(tooltip).toContainText("New discoveries:");
+  const breakdown = page
+    .locator(".analytics-chart-panel")
+    .filter({ hasText: "Check-in Breakdown" });
+  await expect(breakdown.locator(".recharts-bar-rectangle")).toHaveCount(24);
+  await breakdown.scrollIntoViewIfNeeded();
+  const firstBar = breakdown.locator(".recharts-bar-rectangle").first();
+  const tapPoint = await visibleBarPoint(firstBar);
+  await page.touchscreen.tap(tapPoint.x, tapPoint.y);
+  const tooltip = page
+    .locator("body > .recharts-tooltip-wrapper:visible .analytics-tooltip")
+    .filter({ hasText: "Jan 2026" });
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText("New discoveries:");
 
-    const tooltipBox = await tooltip.boundingBox();
-    expect(tooltipBox).not.toBeNull();
-    expect(tooltipBox!.x).toBeGreaterThanOrEqual(0);
-    expect(tooltipBox!.y).toBeGreaterThanOrEqual(0);
-    expect(tooltipBox!.x + tooltipBox!.width).toBeLessThanOrEqual(321);
-    expect(tooltipBox!.y + tooltipBox!.height).toBeLessThanOrEqual(845);
-    await expectNoDocumentOverflow(page);
-  } finally {
-    await context.close();
-  }
+  const tooltipBox = await tooltip.boundingBox();
+  expect(tooltipBox).not.toBeNull();
+  expect(tooltipBox!.x).toBeGreaterThanOrEqual(0);
+  expect(tooltipBox!.y).toBeGreaterThanOrEqual(0);
+  expect(tooltipBox!.x + tooltipBox!.width).toBeLessThanOrEqual(321);
+  expect(tooltipBox!.y + tooltipBox!.height).toBeLessThanOrEqual(845);
+  await expectNoDocumentOverflow(page);
 });
 
 test("month drilldown controls wrap and remain keyboard reachable at 320px", async ({
@@ -3052,12 +3059,12 @@ test("Inventory detail dialog is named, modal, focus managed, and scrollable", a
 }) => {
   await stubApplication(page);
 
+  await page.goto("/inventory");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 390, 768, 1280]) {
       const height = width === 1280 ? 800 : 844;
       await page.setViewportSize({ width, height });
-      await page.goto("/inventory");
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
       await expect(page.locator(".app")).toHaveCSS("color-scheme", colorScheme);
       await expect(page.locator(".inventory-page h2")).toHaveText("Inventory");
@@ -3148,7 +3155,6 @@ test("Inventory detail dialog is named, modal, focus managed, and scrollable", a
     }
 
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.goto("/inventory");
     const landscapeTrigger = page
       .locator(".inventory-table tbody .ui-button")
       .first();
@@ -3299,11 +3305,11 @@ test("Locations preserve hierarchy and wrap long names at every viewport", async
 }) => {
   await stubApplication(page);
 
+  await page.goto("/locations");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
-      await page.goto("/locations");
       await expect(
         page.getByRole("heading", { name: "Storage locations" }),
       ).toBeVisible();
@@ -3429,9 +3435,9 @@ test("Milestones keep semantic statuses, progress, forms, and long names readabl
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    await page.goto("/milestones");
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
-      await page.goto("/milestones");
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
       await expect(
         page.getByRole("heading", { name: "Milestones" }),
@@ -3530,11 +3536,11 @@ test("Styles catalogue inherits the document theme", async ({ page }) => {
   await page.route("**/api/v1/explore/style-bounds", (route) =>
     route.fulfill({ json: { abv_max: 0 } }),
   );
+  await page.goto("/explore/styles");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
-      await page.goto("/explore/styles");
       await expect(
         page.getByRole("link", { name: "Styles", exact: true }),
       ).toHaveAttribute("aria-current", "page");
@@ -3721,11 +3727,11 @@ async function expectReportingDateContainment(page: Page) {
 }
 
 for (const width of [320, 375, 390, 428, 768, 1280]) {
-  test(`native reporting dates fit the card and remain editable at ${width}px`, async ({
-    browser,
-  }, testInfo) => {
-    for (const colorScheme of ["light", "dark"] as const) {
-      const context = await browser.newContext({
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`native reporting dates fit the card and remain editable at ${width}px ${colorScheme}`, async ({
+      apiContext,
+    }, testInfo) => {
+      const context = await apiContext({
         baseURL: "http://127.0.0.1:5173",
         viewport: { width, height: 844 },
         locale: "nl-NL",
@@ -3733,133 +3739,124 @@ for (const width of [320, 375, 390, 428, 768, 1280]) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
-      try {
-        await stubApplication(page);
-        const requests: URL[] = [];
-        page.on("request", (request) => {
-          const url = new URL(request.url());
-          if (url.pathname.startsWith("/api/v1/analytics/")) requests.push(url);
+      await stubApplication(page);
+      const requests: URL[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.startsWith("/api/v1/analytics/")) requests.push(url);
+      });
+      for (const view of ["overview", "trends"] as const) {
+        await page.goto(
+          `/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=auto&zoom=month:2026-08&view=${view}`,
+        );
+        await expect(
+          page.getByRole("tab", {
+            name: view === "overview" ? "Overview" : "Drinking Trends",
+            exact: true,
+          }),
+        ).toHaveAttribute("aria-selected", "true");
+        const filters = page.getByRole("region", {
+          name: "Reporting filters",
         });
-        for (const view of ["overview", "trends"] as const) {
-          await page.goto(
-            `/analytics?period=custom&start=2026-01-01&end=2026-12-31&granularity=auto&zoom=month:2026-08&view=${view}`,
-          );
-          await expect(
-            page.getByRole("tab", {
-              name: view === "overview" ? "Overview" : "Drinking Trends",
-              exact: true,
-            }),
-          ).toHaveAttribute("aria-selected", "true");
-          const filters = page.getByRole("region", {
-            name: "Reporting filters",
+        await expectReportingDateContainment(page);
+        for (const label of ["Start date", "End date"]) {
+          const input = page.getByLabel(label, { exact: true });
+          await input.click();
+          await expect(input).toBeFocused();
+          // A click can request platform UI that Playwright cannot inspect.
+          // Escape dismisses it before checking the focused input itself.
+          await page.keyboard.press("Escape");
+          await expect(input).toHaveCSS("outline-style", "solid");
+          const focus = await input.evaluate((node) => {
+            const style = getComputedStyle(node);
+            const rect = node.getBoundingClientRect();
+            const card = node
+              .closest(".analytics-filters")!
+              .getBoundingClientRect();
+            const ring =
+              parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+            return {
+              left: rect.left - ring - card.left,
+              right: card.right - rect.right - ring,
+            };
           });
-          await expectReportingDateContainment(page);
-          for (const label of ["Start date", "End date"]) {
-            const input = page.getByLabel(label, { exact: true });
-            await input.click();
-            await expect(input).toBeFocused();
-            // A click can request platform UI that Playwright cannot inspect.
-            // Escape dismisses it before checking the focused input itself.
-            await page.keyboard.press("Escape");
-            await expect(input).toHaveCSS("outline-style", "solid");
-            const focus = await input.evaluate((node) => {
-              const style = getComputedStyle(node);
-              const rect = node.getBoundingClientRect();
-              const card = node
-                .closest(".analytics-filters")!
-                .getBoundingClientRect();
-              const ring =
-                parseFloat(style.outlineWidth) +
-                parseFloat(style.outlineOffset);
-              return {
-                left: rect.left - ring - card.left,
-                right: card.right - rect.right - ring,
-              };
-            });
-            expect(focus.left).toBeGreaterThanOrEqual(0);
-            expect(focus.right).toBeGreaterThanOrEqual(0);
-            await expectReadable(
-              input,
-              `${width}px ${colorScheme} ${view} ${label}`,
-            );
-            if (label === "Start date") {
-              await filters.screenshot({
-                path: testInfo.outputPath(
-                  `${colorScheme}-${view}-start-focused.png`,
-                ),
-              });
-            }
-          }
-          // Keep artifacts for review of native text, affordances and focus;
-          // closed native shadow editors cannot be measured directly by DOM APIs.
-          await filters.screenshot({
-            path: testInfo.outputPath(`${colorScheme}-${view}-dates.png`),
-          });
-          await page.setViewportSize({ width: 844, height: width });
-          await expectReportingDateContainment(page);
-          await page.setViewportSize({ width, height: 844 });
-          await filters.getByLabel("Reporting period").selectOption("last_30");
-          await expectReportingDateContainment(page);
-          await page
-            .getByLabel("Start date", { exact: true })
-            .fill("2026-08-01");
-          await expect(page).toHaveURL(/start=2026-08-01/);
-          await page.getByLabel("End date", { exact: true }).fill("2026-08-31");
-          await expect(page).toHaveURL(/end=2026-08-31/);
-          await expect(
-            page.getByLabel("Start date", { exact: true }),
-          ).toHaveValue("2026-08-01");
-          await expect(
-            page.getByLabel("End date", { exact: true }),
-          ).toHaveValue("2026-08-31");
-          await expect(filters.getByLabel("Reporting period")).toHaveValue(
-            "custom",
+          expect(focus.left).toBeGreaterThanOrEqual(0);
+          expect(focus.right).toBeGreaterThanOrEqual(0);
+          await expectReadable(
+            input,
+            `${width}px ${colorScheme} ${view} ${label}`,
           );
-          await expect
-            .poll(() => new URL(page.url()).searchParams.has("zoom"))
-            .toBe(false);
-          const endpoint = view === "overview" ? "checkins" : "drinking-trends";
-          await expect
-            .poll(() =>
-              requests.some(
-                (url) =>
-                  url.pathname === `/api/v1/analytics/${endpoint}` &&
-                  url.searchParams.get("start") === "2026-08-01" &&
-                  url.searchParams.get("end") === "2026-08-31",
+          if (label === "Start date") {
+            await filters.screenshot({
+              path: testInfo.outputPath(
+                `${colorScheme}-${view}-start-focused.png`,
               ),
-            )
-            .toBe(true);
-          if (view === "overview") {
-            await filters.getByLabel("Granularity").selectOption("week");
-            await expect(page).toHaveURL(/granularity=week/);
+            });
           }
-          await expectReportingDateContainment(page);
-          await filters.screenshot({
-            path: testInfo.outputPath(
-              `${colorScheme}-${view}-changed-dates.png`,
-            ),
-          });
-          await page.reload();
-          await expect(
-            page.getByLabel("Start date", { exact: true }),
-          ).toHaveValue("2026-08-01");
-          await expect(
-            page.getByLabel("End date", { exact: true }),
-          ).toHaveValue("2026-08-31");
-          await expectReportingDateContainment(page);
         }
-      } finally {
-        await context.close();
+        // Keep artifacts for review of native text, affordances and focus;
+        // closed native shadow editors cannot be measured directly by DOM APIs.
+        await filters.screenshot({
+          path: testInfo.outputPath(`${colorScheme}-${view}-dates.png`),
+        });
+        await page.setViewportSize({ width: 844, height: width });
+        await expectReportingDateContainment(page);
+        await page.setViewportSize({ width, height: 844 });
+        await filters.getByLabel("Reporting period").selectOption("last_30");
+        await expectReportingDateContainment(page);
+        await page.getByLabel("Start date", { exact: true }).fill("2026-08-01");
+        await expect(page).toHaveURL(/start=2026-08-01/);
+        await page.getByLabel("End date", { exact: true }).fill("2026-08-31");
+        await expect(page).toHaveURL(/end=2026-08-31/);
+        await expect(
+          page.getByLabel("Start date", { exact: true }),
+        ).toHaveValue("2026-08-01");
+        await expect(page.getByLabel("End date", { exact: true })).toHaveValue(
+          "2026-08-31",
+        );
+        await expect(filters.getByLabel("Reporting period")).toHaveValue(
+          "custom",
+        );
+        await expect
+          .poll(() => new URL(page.url()).searchParams.has("zoom"))
+          .toBe(false);
+        const endpoint = view === "overview" ? "checkins" : "drinking-trends";
+        await expect
+          .poll(() =>
+            requests.some(
+              (url) =>
+                url.pathname === `/api/v1/analytics/${endpoint}` &&
+                url.searchParams.get("start") === "2026-08-01" &&
+                url.searchParams.get("end") === "2026-08-31",
+            ),
+          )
+          .toBe(true);
+        if (view === "overview") {
+          await filters.getByLabel("Granularity").selectOption("week");
+          await expect(page).toHaveURL(/granularity=week/);
+        }
+        await expectReportingDateContainment(page);
+        await filters.screenshot({
+          path: testInfo.outputPath(`${colorScheme}-${view}-changed-dates.png`),
+        });
+        await page.reload();
+        await expect(
+          page.getByLabel("Start date", { exact: true }),
+        ).toHaveValue("2026-08-01");
+        await expect(page.getByLabel("End date", { exact: true })).toHaveValue(
+          "2026-08-31",
+        );
+        await expectReportingDateContainment(page);
       }
-    }
-  });
+    });
+  }
 }
 
 test("native reporting date keyboard selections update shared filters", async ({
-  browser,
+  apiContext,
   browserName,
 }, testInfo) => {
-  const context = await browser.newContext({
+  const context = await apiContext({
     baseURL: "http://127.0.0.1:5173",
     viewport: { width: 390, height: 844 },
     locale: "nl-NL",
@@ -3867,131 +3864,118 @@ test("native reporting date keyboard selections update shared filters", async ({
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  try {
-    await stubApplication(page);
-    for (const view of ["overview", "trends"] as const) {
-      await page.goto(
-        `/analytics?period=last_30&start=2026-10-17&end=2026-11-15&view=${view}`,
-      );
-      const filters = page.getByRole("region", { name: "Reporting filters" });
-      await expect(filters.getByLabel("Reporting period")).toHaveValue(
-        "last_30",
-      );
-      // Expand the range whichever date segment this platform focuses first.
-      const labels =
-        browserName === "chromium"
-          ? ["Start date", "End date"]
-          : ["End date", "Start date"];
-      for (const label of labels) {
-        const input = filters.getByLabel(label, { exact: true });
-        const position = await input.evaluate((node) => {
+  await stubApplication(page);
+  for (const view of ["overview", "trends"] as const) {
+    await page.goto(
+      `/analytics?period=last_30&start=2026-10-17&end=2026-11-15&view=${view}`,
+    );
+    const filters = page.getByRole("region", { name: "Reporting filters" });
+    await expect(filters.getByLabel("Reporting period")).toHaveValue("last_30");
+    // Expand the range whichever date segment this platform focuses first.
+    const labels =
+      browserName === "chromium"
+        ? ["Start date", "End date"]
+        : ["End date", "Start date"];
+    for (const label of labels) {
+      const input = filters.getByLabel(label, { exact: true });
+      const position = await input.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          x:
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.paddingLeft) +
+            4,
+          y: node.getBoundingClientRect().height / 2,
+        };
+      });
+      await input.click({ position });
+      await expect(input).toBeFocused();
+      await page.keyboard.press("Escape");
+      const before = await input.inputValue();
+      if (browserName === "chromium") {
+        // Click Chromium's visible trailing calendar affordance. Its hit
+        // point follows the input's actual padding and font size, not the card.
+        const affordance = await input.evaluate((node) => {
           const style = getComputedStyle(node);
           return {
             x:
-              parseFloat(style.borderLeftWidth) +
-              parseFloat(style.paddingLeft) +
-              4,
+              node.getBoundingClientRect().width -
+              parseFloat(style.borderRightWidth) -
+              parseFloat(style.paddingRight) -
+              parseFloat(style.fontSize) / 2,
             y: node.getBoundingClientRect().height / 2,
           };
         });
-        await input.click({ position });
-        await expect(input).toBeFocused();
-        await page.keyboard.press("Escape");
-        const before = await input.inputValue();
-        if (browserName === "chromium") {
-          // Click Chromium's visible trailing calendar affordance. Its hit
-          // point follows the input's actual padding and font size, not the card.
-          const affordance = await input.evaluate((node) => {
-            const style = getComputedStyle(node);
-            return {
-              x:
-                node.getBoundingClientRect().width -
-                parseFloat(style.borderRightWidth) -
-                parseFloat(style.paddingRight) -
-                parseFloat(style.fontSize) / 2,
-              y: node.getBoundingClientRect().height / 2,
-            };
-          });
-          await input.click({ position: affordance });
-          await page.screenshot({
-            path: testInfo.outputPath(`${view}-${label}-picker-request.png`),
-          });
-          await page.keyboard.press("ArrowRight");
-          await page.keyboard.press("Enter");
-          const nextDay = new Date(
-            Date.parse(`${before}T12:00:00Z`) + 86_400_000,
-          )
-            .toISOString()
-            .slice(0, 10);
-          await expect(input).toHaveValue(nextDay);
-        } else {
-          // WebKit/Firefox expose native segmented keyboard editing. This does
-          // not demonstrate that their OS-level calendar popup can be operated.
-          const direction = label === "End date" ? 1 : -1;
-          await input.press(direction === 1 ? "ArrowUp" : "ArrowDown");
-          await expect(input).not.toHaveValue(before);
-          // The focused segment varies by platform; exactly one of year,
-          // month or day must move by one. The fixture avoids date boundaries.
-          const candidates = [0, 1, 2].map((segment) =>
-            before
-              .split("-")
-              .map((value, index) =>
-                index === segment
-                  ? String(Number(value) + direction).padStart(
-                      value.length,
-                      "0",
-                    )
-                  : value,
-              )
-              .join("-"),
-          );
-          expect(candidates).toContain(await input.inputValue());
-        }
-        const selected = await input.inputValue();
-        expect(selected).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-        const parameter = label === "Start date" ? "start" : "end";
-        await expect
-          .poll(() => new URL(page.url()).searchParams.get(parameter))
-          .toBe(selected);
-        await expect(filters.getByLabel("Reporting period")).toHaveValue(
-          "custom",
-        );
-        await expect(input).toHaveCSS("outline-style", "solid");
-        await expectReportingDateContainment(page);
-        await filters.screenshot({
-          path: testInfo.outputPath(`${view}-${label}-keyboard-selected.png`),
+        await input.click({ position: affordance });
+        await page.screenshot({
+          path: testInfo.outputPath(`${view}-${label}-picker-request.png`),
         });
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("Enter");
+        const nextDay = new Date(Date.parse(`${before}T12:00:00Z`) + 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+        await expect(input).toHaveValue(nextDay);
+      } else {
+        // WebKit/Firefox expose native segmented keyboard editing. This does
+        // not demonstrate that their OS-level calendar popup can be operated.
+        const direction = label === "End date" ? 1 : -1;
+        await input.press(direction === 1 ? "ArrowUp" : "ArrowDown");
+        await expect(input).not.toHaveValue(before);
+        // The focused segment varies by platform; exactly one of year,
+        // month or day must move by one. The fixture avoids date boundaries.
+        const candidates = [0, 1, 2].map((segment) =>
+          before
+            .split("-")
+            .map((value, index) =>
+              index === segment
+                ? String(Number(value) + direction).padStart(value.length, "0")
+                : value,
+            )
+            .join("-"),
+        );
+        expect(candidates).toContain(await input.inputValue());
       }
-      const start = await filters
-        .getByLabel("Start date", { exact: true })
-        .inputValue();
-      const end = await filters
-        .getByLabel("End date", { exact: true })
-        .inputValue();
-      await page.reload();
-      await expect(
-        filters.getByLabel("Start date", { exact: true }),
-      ).toHaveValue(start);
-      await expect(filters.getByLabel("End date", { exact: true })).toHaveValue(
-        end,
-      );
+      const selected = await input.inputValue();
+      expect(selected).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const parameter = label === "Start date" ? "start" : "end";
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get(parameter))
+        .toBe(selected);
       await expect(filters.getByLabel("Reporting period")).toHaveValue(
         "custom",
       );
+      await expect(input).toHaveCSS("outline-style", "solid");
       await expectReportingDateContainment(page);
+      await filters.screenshot({
+        path: testInfo.outputPath(`${view}-${label}-keyboard-selected.png`),
+      });
     }
-  } finally {
-    await context.close();
+    const start = await filters
+      .getByLabel("Start date", { exact: true })
+      .inputValue();
+    const end = await filters
+      .getByLabel("End date", { exact: true })
+      .inputValue();
+    await page.reload();
+    await expect(filters.getByLabel("Start date", { exact: true })).toHaveValue(
+      start,
+    );
+    await expect(filters.getByLabel("End date", { exact: true })).toHaveValue(
+      end,
+    );
+    await expect(filters.getByLabel("Reporting period")).toHaveValue("custom");
+    await expectReportingDateContainment(page);
   }
 });
 
 for (const width of [320, 375, 390, 428]) {
-  test(`exact sparse bucket selection and nonoverlapping reporting filters at ${width}px`, async ({
-    browser,
-    browserName,
-  }) => {
-    for (const colorScheme of ["light", "dark"] as const) {
-      const context = await browser.newContext({
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`exact sparse bucket selection and nonoverlapping reporting filters at ${width}px ${colorScheme}`, async ({
+      apiContext,
+      browserName,
+    }) => {
+      const context = await apiContext({
         baseURL: "http://127.0.0.1:5173",
         viewport: { width, height: 844 },
         hasTouch: browserName !== "firefox",
@@ -4000,312 +3984,300 @@ for (const width of [320, 375, 390, 428]) {
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
       await recordChartInputs(page);
-      try {
-        await stubApplication(page, sparseDailyCheckins, drinkingTrends);
-        await page.goto(
-          "/analytics?period=custom&start=2026-01-01&end=2026-02-14&granularity=day",
+      await stubApplication(page, sparseDailyCheckins, drinkingTrends);
+      await page.goto(
+        "/analytics?period=custom&start=2026-01-01&end=2026-02-14&granularity=day",
+      );
+      const tooltip = page.locator(
+        "body > .recharts-tooltip-wrapper:visible .analytics-tooltip",
+      );
+      const checkFilters = async (
+        view: "Overview" | "Drinking Trends" = "Overview",
+      ) => {
+        await expect(
+          page.getByRole("tab", { name: view, exact: true }),
+        ).toHaveAttribute("aria-selected", "true");
+        const filters = page.locator(".analytics-filters");
+        await expect(filters.locator("input, select")).toHaveCount(
+          view === "Overview" ? 4 : 3,
         );
-        const tooltip = page.locator(
-          "body > .recharts-tooltip-wrapper:visible .analytics-tooltip",
+        const rects = await filters.locator(":scope > *").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const rect = node.getBoundingClientRect();
+            return {
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+            };
+          }),
         );
-        const checkFilters = async (
-          view: "Overview" | "Drinking Trends" = "Overview",
-        ) => {
-          await expect(
-            page.getByRole("tab", { name: view, exact: true }),
-          ).toHaveAttribute("aria-selected", "true");
-          const filters = page.locator(".analytics-filters");
-          await expect(filters.locator("input, select")).toHaveCount(
-            view === "Overview" ? 4 : 3,
+        // Phone controls have their own rows, leaving native date editors
+        // sufficient room even when browser emulation uses a narrower editor.
+        for (let index = 1; index < rects.length; index++) {
+          expect(rects[index].top).toBeGreaterThanOrEqual(
+            rects[index - 1].bottom,
           );
-          const rects = await filters
-            .locator(":scope > *")
-            .evaluateAll((nodes) =>
-              nodes.map((node) => {
-                const rect = node.getBoundingClientRect();
-                return {
-                  left: rect.left,
-                  right: rect.right,
-                  top: rect.top,
-                  bottom: rect.bottom,
-                };
-              }),
-            );
-          // Phone controls have their own rows, leaving native date editors
-          // sufficient room even when browser emulation uses a narrower editor.
-          for (let index = 1; index < rects.length; index++) {
-            expect(rects[index].top).toBeGreaterThanOrEqual(
-              rects[index - 1].bottom,
-            );
-          }
-          for (let a = 0; a < rects.length; a++) {
-            for (let b = a + 1; b < rects.length; b++) {
-              expect(
-                rects[a].right <= rects[b].left ||
-                  rects[b].right <= rects[a].left ||
-                  rects[a].bottom <= rects[b].top ||
-                  rects[b].bottom <= rects[a].top,
-                `Reporting cells ${a} and ${b} must not intersect`,
-              ).toBe(true);
-            }
-          }
-          const controlBounds = await filters
-            .locator("input, select")
-            .evaluateAll((nodes) =>
-              nodes.map((node) => {
-                const rect = node.getBoundingClientRect();
-                const parent = node.parentElement!.getBoundingClientRect();
-                return {
-                  left: rect.left - parent.left,
-                  right: parent.right - rect.right,
-                };
-              }),
-            );
-          for (const bounds of controlBounds) {
-            expect(bounds.left).toBeGreaterThanOrEqual(-1);
-            expect(bounds.right).toBeGreaterThanOrEqual(-1);
-          }
-          await expectReadable(
-            filters.locator(".analytics-timezone"),
-            `${width}px ${colorScheme} timezone`,
-          );
-          await page.keyboard.press("Tab");
-          await page.getByLabel("End date", { exact: true }).focus();
-          await expect(
-            page.getByLabel("End date", { exact: true }),
-          ).toBeFocused();
-          await expect(page.getByLabel("End date", { exact: true })).toHaveCSS(
-            "outline-style",
-            "solid",
-          );
-          await page
-            .getByLabel("End date", { exact: true })
-            .evaluate((node) => (node as HTMLInputElement).blur());
-          await expectNoDocumentOverflow(page);
-        };
-        await checkFilters();
-        const breakdown = page
-          .locator(".analytics-chart-panel")
-          .filter({ hasText: "Check-in Breakdown" });
-        const select = async (chart: Locator, index: number) => {
-          const region = chart.locator(`[data-chart-bucket="${index}"]`);
-          await scrollChartTarget(region);
-          const box = await region.boundingBox();
-          expect(box).not.toBeNull();
-          expect(box!.width).toBeGreaterThanOrEqual(32);
-          const point = {
-            clientX: box!.x + box!.width / 2,
-            clientY: box!.y + 12,
-            pointerId: 1,
-            pointerType: "touch",
-            isPrimary: true,
-          };
-          expect(point.clientX).toBeGreaterThanOrEqual(0);
-          expect(point.clientX).toBeLessThan(width);
-          expect(point.clientY).toBeGreaterThanOrEqual(0);
-          expect(point.clientY).toBeLessThan(844);
-          expect(
-            await region.evaluate((element, point) => {
-              const target = document.elementFromPoint(
-                point.clientX,
-                point.clientY,
-              );
-              return (
-                target !== null &&
-                element.closest(".ui-chart")?.contains(target)
-              );
-            }, point),
-            "Selected bucket must be in the visible chart port",
-          ).toBe(true);
-          if (browserName !== "firefox") {
-            await page.touchscreen.tap(point.clientX, point.clientY);
-          } else {
-            await region.dispatchEvent("pointerdown", point);
-            await region.dispatchEvent("pointerup", point);
-          }
-          return point;
-        };
-        // The y coordinate is above short/zero bars: visible rectangles are irrelevant.
-        for (const index of [0, 1, 2, 3, 4, 5, 6, 44]) {
-          await select(breakdown, index);
-          const bucket = sparseDailyCheckins.buckets[index];
-          await expect(tooltip.locator("strong")).toHaveText(
-            `${bucket.label} · ${bucket.start} – ${bucket.end}`,
-          );
-          await expect(tooltip).toContainText(
-            `Total check-ins: ${bucket.total_checkins}`,
-          );
-          await expect(tooltip).toContainText(
-            `New discoveries: ${bucket.new_discoveries}`,
-          );
-          await expect(tooltip).toContainText(
-            `Repeat check-ins: ${bucket.repeat_checkins}`,
-          );
-          await expect(tooltip).not.toContainText(/NaN|Infinity/);
-          const box = await tooltip.boundingBox();
-          expect(box!.x).toBeGreaterThanOrEqual(0);
-          expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
-          await expect(page).not.toHaveURL(/zoom=/);
         }
-        // A vertical/horizontal gesture must not select its release bucket.
-        for (const delta of [
-          { x: 0, y: 60 },
-          { x: 60, y: 0 },
-        ]) {
-          const point = await select(breakdown, 2);
-          await expect(
-            tooltip.locator("strong"),
-            await page.evaluate(() =>
-              JSON.stringify(
-                (window as unknown as { chartInputTrace: unknown[] })
-                  .chartInputTrace,
-              ),
-            ),
-          ).toContainText("2026-01-03");
-          await breakdown
-            .locator(".chart-canvas")
-            .dispatchEvent("pointerdown", point);
-          await breakdown
-            .locator(".chart-canvas")
-            .dispatchEvent("pointermove", {
-              ...point,
-              clientX: point.clientX + delta.x,
-              clientY: point.clientY + delta.y,
-            });
-          await breakdown.locator(".chart-canvas").dispatchEvent("pointerup", {
-            ...point,
-            clientX: point.clientX + delta.x,
-            clientY: point.clientY + delta.y,
-          });
-          await expect(
-            tooltip.locator("strong"),
-            await page.evaluate(() =>
-              JSON.stringify(
-                (window as unknown as { chartInputTrace: unknown[] })
-                  .chartInputTrace,
-              ),
-            ),
-          ).toContainText("2026-01-03");
+        for (let a = 0; a < rects.length; a++) {
+          for (let b = a + 1; b < rects.length; b++) {
+            expect(
+              rects[a].right <= rects[b].left ||
+                rects[b].right <= rects[a].left ||
+                rects[a].bottom <= rects[b].top ||
+                rects[b].bottom <= rects[a].top,
+              `Reporting cells ${a} and ${b} must not intersect`,
+            ).toBe(true);
+          }
         }
-        // Axis/margin padding is outside the plotting region and clears selection.
-        await select(breakdown, 0);
-        const canvas = breakdown.locator(".chart-canvas");
-        const canvasBox = await canvas.boundingBox();
-        expect(canvasBox).not.toBeNull();
-        const paddingPoint = {
-          pointerType: "touch",
+        const controlBounds = await filters
+          .locator("input, select")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const rect = node.getBoundingClientRect();
+              const parent = node.parentElement!.getBoundingClientRect();
+              return {
+                left: rect.left - parent.left,
+                right: parent.right - rect.right,
+              };
+            }),
+          );
+        for (const bounds of controlBounds) {
+          expect(bounds.left).toBeGreaterThanOrEqual(-1);
+          expect(bounds.right).toBeGreaterThanOrEqual(-1);
+        }
+        await expectReadable(
+          filters.locator(".analytics-timezone"),
+          `${width}px ${colorScheme} timezone`,
+        );
+        await page.keyboard.press("Tab");
+        await page.getByLabel("End date", { exact: true }).focus();
+        await expect(
+          page.getByLabel("End date", { exact: true }),
+        ).toBeFocused();
+        await expect(page.getByLabel("End date", { exact: true })).toHaveCSS(
+          "outline-style",
+          "solid",
+        );
+        await page
+          .getByLabel("End date", { exact: true })
+          .evaluate((node) => (node as HTMLInputElement).blur());
+        await expectNoDocumentOverflow(page);
+      };
+      await checkFilters();
+      const breakdown = page
+        .locator(".analytics-chart-panel")
+        .filter({ hasText: "Check-in Breakdown" });
+      const select = async (chart: Locator, index: number) => {
+        const region = chart.locator(`[data-chart-bucket="${index}"]`);
+        await scrollChartTarget(region);
+        const box = await region.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(32);
+        const point = {
+          clientX: box!.x + box!.width / 2,
+          clientY: box!.y + 12,
           pointerId: 1,
+          pointerType: "touch",
           isPrimary: true,
-          clientX: canvasBox!.x + 2,
-          clientY: canvasBox!.y + 12,
         };
-        if (browserName === "firefox") {
-          await canvas.dispatchEvent("pointerdown", paddingPoint);
-          await canvas.dispatchEvent("pointerup", paddingPoint);
+        expect(point.clientX).toBeGreaterThanOrEqual(0);
+        expect(point.clientX).toBeLessThan(width);
+        expect(point.clientY).toBeGreaterThanOrEqual(0);
+        expect(point.clientY).toBeLessThan(844);
+        expect(
+          await region.evaluate((element, point) => {
+            const target = document.elementFromPoint(
+              point.clientX,
+              point.clientY,
+            );
+            return (
+              target !== null && element.closest(".ui-chart")?.contains(target)
+            );
+          }, point),
+          "Selected bucket must be in the visible chart port",
+        ).toBe(true);
+        if (browserName !== "firefox") {
+          await page.touchscreen.tap(point.clientX, point.clientY);
         } else {
-          await page.touchscreen.tap(
-            paddingPoint.clientX,
-            paddingPoint.clientY,
-          );
+          await region.dispatchEvent("pointerdown", point);
+          await region.dispatchEvent("pointerup", point);
         }
-        await expect(tooltip).toBeHidden();
-        await select(breakdown, 0);
-        await page
-          .getByRole("heading", { name: "Check-in Analytics", exact: true })
-          .dispatchEvent("pointerdown", { pointerType: "touch" });
-        await expect(tooltip).toBeHidden();
-        const line = page
-          .locator(".analytics-chart-panel")
-          .filter({ hasText: "Check-in Trends" });
-        await line
-          .getByRole("button", { name: "Cumulative", exact: true })
-          .click();
-        await select(line, 0);
-        await expect(tooltip).toContainText("Cumulative check-ins: 12");
-        await expect(tooltip).toContainText("Cumulative discoveries: 8");
-        await page
-          .locator(".analytics-filters")
-          .getByLabel("Reporting period")
-          .selectOption("last_30");
-        await expect(tooltip).toBeHidden();
-        await page.getByRole("tab", { name: "Drinking Trends" }).click();
-        await checkFilters("Drinking Trends");
-        for (const title of [
-          "Check-ins by Hour of Day",
-          "Check-ins by Weekday",
-        ]) {
-          const chart = page
-            .locator(".distribution-chart")
-            .filter({ hasText: title });
-          await expect(chart).toBeVisible();
-          for (const index of [0, 1, title.includes("Hour") ? 23 : 6]) {
-            await select(chart, index);
-            await expect(tooltip.locator("strong")).toHaveText(
-              title.includes("Hour")
-                ? `${String(index).padStart(2, "0")}:00`
-                : [
-                    "Monday",
-                    "Tuesday",
-                    "Wednesday",
-                    "Thursday",
-                    "Friday",
-                    "Saturday",
-                    "Sunday",
-                  ][index],
-            );
-            await expect(tooltip).toContainText(
-              `Selected count: ${title.includes("Hour") ? index % 4 : index + 1}`,
-            );
-          }
-        }
-        const hourly = page
-          .locator(".distribution-chart")
-          .filter({ hasText: "Check-ins by Hour of Day" });
-        await page
-          .getByLabel("Distribution display mode")
-          .selectOption("average");
-        await expect(tooltip).toBeHidden();
-        await select(hourly, 0);
-        await expect(tooltip).toContainText("Average: 0.00");
-        await expect(tooltip).toContainText("Selected count: 0");
-        await page.getByLabel("Activity metric").selectOption("discoveries");
-        await expect(tooltip).toBeHidden();
-        const weekday = page
-          .locator(".distribution-chart")
-          .filter({ hasText: "Check-ins by Weekday" });
-        await select(weekday, 0);
-        await expect(tooltip.locator("strong")).toHaveText("Monday");
-        await expect(tooltip).toContainText("Selected count: 0");
-        await expect(tooltip).toContainText("Average: 0.00");
-        await select(hourly, 1);
-        await expect(tooltip.locator("strong")).toHaveText("01:00");
-        await expect(tooltip).toContainText("Selected count: 1");
-        await page.getByLabel("Activity metric").selectOption("repeats");
-        await expect(tooltip).toBeHidden();
-        await select(hourly, 2);
-        await expect(tooltip.locator("strong")).toHaveText("02:00");
-        await expect(tooltip).toContainText("Selected count: 2");
-        await page.getByRole("tab", { name: "Overview" }).focus();
-        await page.keyboard.press("Enter");
-        await expect(tooltip).toBeHidden();
-        await page.route("**/api/v1/analytics/checkins?*", (route) =>
-          route.fulfill({ json: sparseDashboardCheckins }),
+        return point;
+      };
+      // The y coordinate is above short/zero bars: visible rectangles are irrelevant.
+      for (const index of [0, 1, 2, 3, 4, 5, 6, 44]) {
+        await select(breakdown, index);
+        const bucket = sparseDailyCheckins.buckets[index];
+        await expect(tooltip.locator("strong")).toHaveText(
+          `${bucket.label} · ${bucket.start} – ${bucket.end}`,
         );
-        await page.goto("/");
-        const dashboard = page.locator(".dashboard-chart");
-        for (const index of [0, 1, 5]) {
-          await select(dashboard, index);
-          const bucket = sparseDashboardCheckins.buckets[index];
+        await expect(tooltip).toContainText(
+          `Total check-ins: ${bucket.total_checkins}`,
+        );
+        await expect(tooltip).toContainText(
+          `New discoveries: ${bucket.new_discoveries}`,
+        );
+        await expect(tooltip).toContainText(
+          `Repeat check-ins: ${bucket.repeat_checkins}`,
+        );
+        await expect(tooltip).not.toContainText(/NaN|Infinity/);
+        const box = await tooltip.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+        await expect(page).not.toHaveURL(/zoom=/);
+      }
+      // A vertical/horizontal gesture must not select its release bucket.
+      for (const delta of [
+        { x: 0, y: 60 },
+        { x: 60, y: 0 },
+      ]) {
+        const point = await select(breakdown, 2);
+        await expect(
+          tooltip.locator("strong"),
+          await page.evaluate(() =>
+            JSON.stringify(
+              (window as unknown as { chartInputTrace: unknown[] })
+                .chartInputTrace,
+            ),
+          ),
+        ).toContainText("2026-01-03");
+        await breakdown
+          .locator(".chart-canvas")
+          .dispatchEvent("pointerdown", point);
+        await breakdown.locator(".chart-canvas").dispatchEvent("pointermove", {
+          ...point,
+          clientX: point.clientX + delta.x,
+          clientY: point.clientY + delta.y,
+        });
+        await breakdown.locator(".chart-canvas").dispatchEvent("pointerup", {
+          ...point,
+          clientX: point.clientX + delta.x,
+          clientY: point.clientY + delta.y,
+        });
+        await expect(
+          tooltip.locator("strong"),
+          await page.evaluate(() =>
+            JSON.stringify(
+              (window as unknown as { chartInputTrace: unknown[] })
+                .chartInputTrace,
+            ),
+          ),
+        ).toContainText("2026-01-03");
+      }
+      // Axis/margin padding is outside the plotting region and clears selection.
+      await select(breakdown, 0);
+      const canvas = breakdown.locator(".chart-canvas");
+      const canvasBox = await canvas.boundingBox();
+      expect(canvasBox).not.toBeNull();
+      const paddingPoint = {
+        pointerType: "touch",
+        pointerId: 1,
+        isPrimary: true,
+        clientX: canvasBox!.x + 2,
+        clientY: canvasBox!.y + 12,
+      };
+      if (browserName === "firefox") {
+        await canvas.dispatchEvent("pointerdown", paddingPoint);
+        await canvas.dispatchEvent("pointerup", paddingPoint);
+      } else {
+        await page.touchscreen.tap(paddingPoint.clientX, paddingPoint.clientY);
+      }
+      await expect(tooltip).toBeHidden();
+      await select(breakdown, 0);
+      await page
+        .getByRole("heading", { name: "Check-in Analytics", exact: true })
+        .dispatchEvent("pointerdown", { pointerType: "touch" });
+      await expect(tooltip).toBeHidden();
+      const line = page
+        .locator(".analytics-chart-panel")
+        .filter({ hasText: "Check-in Trends" });
+      await line
+        .getByRole("button", { name: "Cumulative", exact: true })
+        .click();
+      await select(line, 0);
+      await expect(tooltip).toContainText("Cumulative check-ins: 12");
+      await expect(tooltip).toContainText("Cumulative discoveries: 8");
+      await page
+        .locator(".analytics-filters")
+        .getByLabel("Reporting period")
+        .selectOption("last_30");
+      await expect(tooltip).toBeHidden();
+      await page.getByRole("tab", { name: "Drinking Trends" }).click();
+      await checkFilters("Drinking Trends");
+      for (const title of [
+        "Check-ins by Hour of Day",
+        "Check-ins by Weekday",
+      ]) {
+        const chart = page
+          .locator(".distribution-chart")
+          .filter({ hasText: title });
+        await expect(chart).toBeVisible();
+        for (const index of [0, 1, title.includes("Hour") ? 23 : 6]) {
+          await select(chart, index);
           await expect(tooltip.locator("strong")).toHaveText(
-            bucket.label + (index === 5 ? " (incomplete month)" : ""),
+            title.includes("Hour")
+              ? `${String(index).padStart(2, "0")}:00`
+              : [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday",
+                  "Saturday",
+                  "Sunday",
+                ][index],
           );
           await expect(tooltip).toContainText(
-            `${bucket.new_discoveries} discoveries`,
+            `Selected count: ${title.includes("Hour") ? index % 4 : index + 1}`,
           );
         }
-      } finally {
-        await context.close();
       }
-    }
-  });
+      const hourly = page
+        .locator(".distribution-chart")
+        .filter({ hasText: "Check-ins by Hour of Day" });
+      await page
+        .getByLabel("Distribution display mode")
+        .selectOption("average");
+      await expect(tooltip).toBeHidden();
+      await select(hourly, 0);
+      await expect(tooltip).toContainText("Average: 0.00");
+      await expect(tooltip).toContainText("Selected count: 0");
+      await page.getByLabel("Activity metric").selectOption("discoveries");
+      await expect(tooltip).toBeHidden();
+      const weekday = page
+        .locator(".distribution-chart")
+        .filter({ hasText: "Check-ins by Weekday" });
+      await select(weekday, 0);
+      await expect(tooltip.locator("strong")).toHaveText("Monday");
+      await expect(tooltip).toContainText("Selected count: 0");
+      await expect(tooltip).toContainText("Average: 0.00");
+      await select(hourly, 1);
+      await expect(tooltip.locator("strong")).toHaveText("01:00");
+      await expect(tooltip).toContainText("Selected count: 1");
+      await page.getByLabel("Activity metric").selectOption("repeats");
+      await expect(tooltip).toBeHidden();
+      await select(hourly, 2);
+      await expect(tooltip.locator("strong")).toHaveText("02:00");
+      await expect(tooltip).toContainText("Selected count: 2");
+      await page.getByRole("tab", { name: "Overview" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(tooltip).toBeHidden();
+      await page.route("**/api/v1/analytics/checkins?*", (route) =>
+        route.fulfill({ json: sparseDashboardCheckins }),
+      );
+      await page.goto("/");
+      const dashboard = page.locator(".dashboard-chart");
+      for (const index of [0, 1, 5]) {
+        await select(dashboard, index);
+        const bucket = sparseDashboardCheckins.buckets[index];
+        await expect(tooltip.locator("strong")).toHaveText(
+          bucket.label + (index === 5 ? " (incomplete month)" : ""),
+        );
+        await expect(tooltip).toContainText(
+          `${bucket.new_discoveries} discoveries`,
+        );
+      }
+    });
+  }
 }

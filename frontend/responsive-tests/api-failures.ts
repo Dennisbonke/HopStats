@@ -1,4 +1,22 @@
-import type { Frame, Page, Request, Response } from "@playwright/test";
+import type {
+  BrowserContext,
+  Frame,
+  Page,
+  Request,
+  Response,
+} from "@playwright/test";
+
+export async function guardUnmockedApi(context: BrowserContext, label: string) {
+  const errors: string[] = [];
+  await context.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const message = `${label}: unmocked ${request.method()} ${request.url()}`;
+    errors.push(message);
+    console.error(message);
+    await route.abort("failed");
+  });
+  return errors;
+}
 
 // Keep expectations specific to an endpoint and failure; never suppress a whole API.
 export function observeApiFailures(

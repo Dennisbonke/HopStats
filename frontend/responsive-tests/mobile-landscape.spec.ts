@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Locator } from "@playwright/test";
+import { test } from "./api-fixtures";
+import { expect, type Page, type Locator } from "@playwright/test";
 import { stubPages } from "./landscape-fixtures";
 import { stubBeer } from "./landscape-beer-fixtures";
 

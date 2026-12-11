@@ -4,6 +4,11 @@ export default defineConfig({
   testDir: "./responsive-tests",
   timeout: 90_000,
   workers: process.env.CI ? 2 : 1,
+  fullyParallel: !!process.env.CI,
+  reporter: [
+    [process.env.CI ? "dot" : "list"],
+    ["./responsive-tests/cleanup-reporter.ts"],
+  ],
   use: {
     baseURL: "http://127.0.0.1:5173",
     screenshot: "only-on-failure",
@@ -15,7 +20,9 @@ export default defineConfig({
     { name: "webkit", use: { browserName: "webkit" } },
   ],
   webServer: {
-    command: "npm run dev -- --mode responsive --host 127.0.0.1",
+    command: process.env.CI
+      ? "npm run preview -- --mode responsive --host 127.0.0.1 --port 5173 --strictPort"
+      : "npm run dev -- --mode responsive --host 127.0.0.1",
     url: "http://127.0.0.1:5173",
     reuseExistingServer: !process.env.CI,
   },

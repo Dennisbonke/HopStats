@@ -1,25 +1,31 @@
-import { defineConfig, type Plugin } from "vite";
+import {
+  defineConfig,
+  type Plugin,
+  type PreviewServer,
+  type ViteDevServer,
+} from "vite";
 import react from "@vitejs/plugin-react";
 
 function rejectUnmockedApi(): Plugin {
+  const install = (server: ViteDevServer | PreviewServer) => {
+    server.middlewares.use((request, response, next) => {
+      if (!/^\/api(?:\/|\?|$)/.test(request.url ?? "")) {
+        next();
+        return;
+      }
+      response.statusCode = 501;
+      response.setHeader("Content-Type", "application/json");
+      response.end(
+        JSON.stringify({
+          detail: `Missing responsive test mock for ${request.method} ${request.url}`,
+        }),
+      );
+    });
+  };
   return {
     name: "responsive-api-isolation",
-    configureServer(server) {
-      server.middlewares.use((request, response, next) => {
-        if (!/^\/api(?:\/|\?|$)/.test(request.url ?? "")) {
-          next();
-          return;
-        }
-
-        response.statusCode = 501;
-        response.setHeader("Content-Type", "application/json");
-        response.end(
-          JSON.stringify({
-            detail: `Missing responsive test mock for ${request.method} ${request.url}`,
-          }),
-        );
-      });
-    },
+    configureServer: install,
+    configurePreviewServer: install,
   };
 }
 
