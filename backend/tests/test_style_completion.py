@@ -422,6 +422,7 @@ def test_import_correction_and_catalogue_changes_are_dynamic(client, catalogue):
 
 def test_migration_upgrade_and_downgrade_preserve_observed_rows(client, catalogue):
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.attributes["configure_logging"] = False
     config.set_main_option("sqlalchemy.url", str(db.engine.url))
     beer = _beer("Historic", style="Café Ale")
     _checkin(_user_id(), beer, "historic", 2)
