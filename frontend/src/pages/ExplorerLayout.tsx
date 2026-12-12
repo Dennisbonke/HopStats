@@ -8,8 +8,8 @@ export default function ExplorerLayout() {
       <div className="page-heading">
         <h2>Explorer</h2>
         <p>
-          Browse beers, breweries and styles from your personal check-in
-          history.
+          Browse your imported check-ins and explore the beers, breweries and
+          styles in your history.
         </p>
       </div>
       <nav className="explorer-tabs" aria-label="Explorer sections">
@@ -23,6 +23,7 @@ export default function ExplorerLayout() {
         </NavLink>
         <NavLink to="/explore/breweries">Breweries</NavLink>
         <NavLink to="/explore/styles">Styles</NavLink>
+        <NavLink to="/explore/checkins">Check-ins</NavLink>
       </nav>
       {["/explore/styles", "/explore/styles/completion"].includes(
         location.pathname,

@@ -49,15 +49,15 @@
   justify-content: center;
   border-bottom: 2px solid transparent;
   border-radius: 0.4rem;
-  color: var(--color-text-secondary);
+  color: var(--color-nav-inactive);
   text-decoration: none;
   padding: 0.45rem 0.65rem;
   white-space: nowrap;
 }
 .app-header nav a[aria-current="page"] {
-  border-bottom-color: var(--color-action-primary);
+  border-bottom-color: var(--color-nav-current);
   background: var(--color-surface-muted);
-  color: var(--color-text-primary);
+  color: var(--color-nav-current);
   font-weight: 650;
 }
 .app-header nav a:hover,

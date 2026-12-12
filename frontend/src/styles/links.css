@@ -1,0 +1,54 @@
+/* Plain prose links get the defaults. Component links can opt in explicitly. */
+:where(a:not([class], [role]), a.content-link):any-link {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+:where(a:not([class], [role]), a.content-link):link {
+  color: var(--color-link);
+}
+
+:where(a:not([class], [role]), a.content-link):visited {
+  color: var(--color-link-visited);
+}
+
+:where(a:not([class], [role]), a.content-link):hover {
+  color: var(--color-link-hover);
+}
+
+:where(a:not([class], [role]), a.content-link):active {
+  color: var(--color-link-pressed);
+}
+
+:where(a:not([class], [role]), a.content-link):focus-visible,
+.section-nav a:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.section-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--color-nav-inactive);
+  border-bottom: 3px solid transparent;
+  text-decoration: none;
+}
+
+.section-nav a:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.section-nav a[aria-current="page"] {
+  border-color: var(--color-nav-current);
+  color: var(--color-nav-current);
+  font-weight: 700;
+}

@@ -77,10 +77,14 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
   const completionViews = page.getByRole("navigation", {
     name: "Completion views",
   });
+  const progress = completionViews.getByRole("link", { name: "Progress" });
+  await expect(progress).toHaveCSS("color", "rgb(99, 207, 160)");
   const history = completionViews.getByRole("link", { name: "History" });
   await history.focus();
   await page.keyboard.press("Enter");
   await expect(history).toHaveAttribute("aria-current", "page");
+  await expect(history).toHaveCSS("color", "rgb(99, 207, 160)");
+  await expect(progress).toHaveCSS("color", "rgb(193, 204, 216)");
   await page.getByLabel("Discoveries by period").selectOption("2026-11-01");
   await expect(
     page.getByRole("region", { name: "Styles discovered in 2026-11" }),

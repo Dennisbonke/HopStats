@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import Integer, and_, case, cast, func, select
@@ -16,14 +16,11 @@ from ..schemas.analytics import (
     DrinkingTrendWeekday,
     DrinkingTrendWeekdayHour,
 )
+from .checkin_population import discovery_rank, utc_boundary
 
 
 class AnalyticsValidationError(ValueError):
     pass
-
-
-def _utc_boundary(day: date, tz: ZoneInfo) -> datetime:
-    return datetime.combine(day, time.min, tzinfo=tz).astimezone(UTC).replace(tzinfo=None)
 
 
 def _bucket_start(day: date, granularity: str) -> date:
@@ -74,8 +71,8 @@ def _make_buckets(
                 "label": label,
                 "start": shown_start,
                 "end": shown_end,
-                "utc_start": _utc_boundary(current, tz),
-                "utc_end": _utc_boundary(following, tz),
+                "utc_start": utc_boundary(current, tz),
+                "utc_end": utc_boundary(following, tz),
             }
         )
         current = following
@@ -149,20 +146,15 @@ class AnalyticsService:
                 else "month"
             )
         buckets = _make_buckets(start, end, granularity, tz, self.max_buckets)
-        start_utc = _utc_boundary(start, tz)
-        end_utc = _utc_boundary(end + timedelta(days=1), tz)
+        start_utc = utc_boundary(start, tz)
+        end_utc = utc_boundary(end + timedelta(days=1), tz)
 
         ranked = (
             select(
                 Checkin.id.label("checkin_id"),
                 Checkin.beer_id.label("beer_id"),
                 Checkin.occurred_at_utc.label("occurred_at_utc"),
-                func.row_number()
-                .over(
-                    partition_by=(Checkin.user_id, Checkin.beer_id),
-                    order_by=(Checkin.occurred_at_utc, Checkin.id),
-                )
-                .label("discovery_rank"),
+                discovery_rank().label("discovery_rank"),
             )
             .where(Checkin.user_id == user_id)
             .cte("ranked_checkins")
@@ -276,17 +268,12 @@ class AnalyticsService:
             select(
                 Checkin.id.label("checkin_id"),
                 Checkin.occurred_at_utc.label("occurred_at_utc"),
-                func.row_number()
-                .over(
-                    partition_by=(Checkin.user_id, Checkin.beer_id),
-                    order_by=(Checkin.occurred_at_utc, Checkin.id),
-                )
-                .label("discovery_rank"),
+                discovery_rank().label("discovery_rank"),
             )
             .where(Checkin.user_id == user_id)
             .cte("ranked_trend_checkins")
         )
-        start_utc, end_utc = _utc_boundary(start, tz), _utc_boundary(end + timedelta(days=1), tz)
+        start_utc, end_utc = utc_boundary(start, tz), utc_boundary(end + timedelta(days=1), tz)
         in_period = (
             select(
                 ranked.c.checkin_id,

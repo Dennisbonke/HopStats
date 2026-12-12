@@ -101,25 +101,6 @@
   flex: 1 1 10rem;
 }
 
-.style-completion-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.style-completion-nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  border-bottom: 3px solid transparent;
-}
-
-.style-completion-nav a[aria-current="page"] {
-  border-color: var(--color-action-primary);
-  font-weight: 700;
-}
-
 .style-completion-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));

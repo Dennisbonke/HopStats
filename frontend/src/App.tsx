@@ -24,6 +24,7 @@ const ExplorerBreweries = lazy(() => import("./pages/ExplorerBreweries"));
 const ExplorerBreweryDetail = lazy(
   () => import("./pages/ExplorerBreweryDetail"),
 );
+const ExplorerCheckins = lazy(() => import("./pages/ExplorerCheckins"));
 const ExplorerBeers = lazy(() => import("./pages/ExplorerBeers"));
 const ExplorerStyleCompletion = lazy(
   () => import("./pages/ExplorerStyleCompletion"),
@@ -54,6 +55,7 @@ const themeAwareRoutes = [
   "/milestones/:id",
   "/analytics",
   "/explore/beers",
+  "/explore/checkins",
   "/explore/beers/:beerId",
   "/explore/breweries",
   "/explore/breweries/:breweryId",
@@ -272,6 +274,7 @@ export default function App() {
           >
             <Route index element={<Navigate to="beers" replace />} />
             <Route path="beers" element={<ExplorerBeers />} />
+            <Route path="checkins" element={<ExplorerCheckins />} />
             <Route
               path="breweries/:breweryId"
               element={<ExplorerBreweryDetail />}

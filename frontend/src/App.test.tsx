@@ -57,6 +57,24 @@ beforeEach(() => {
           ok: true,
           json: async () => ({ insights: [] }),
         });
+      if (String(url).startsWith("/api/v1/explore/checkins?"))
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            view: "checkins",
+            items: [],
+            page: 1,
+            page_size: 25,
+            total: 0,
+            total_pages: 0,
+            summary: {
+              total_checkins: 0,
+              distinct_beers: 0,
+              rated_checkins: 0,
+              average_rating: null,
+            },
+          }),
+        });
       if (String(url).startsWith("/api/v1/explore/filter-options/"))
         return Promise.resolve({
           ok: true,
@@ -225,6 +243,23 @@ test("opens Explorer beers and enables Breweries and Styles", async () => {
   expect(
     await screen.findByText("No beers in your catalogue yet."),
   ).toBeInTheDocument();
+});
+
+test("opens Check-in Explorer directly with the Explorer theme and navigation", async () => {
+  render(
+    <MemoryRouter initialEntries={["/explore/checkins?activity=repeats"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByText("No check-ins match these filters."),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Check-ins" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(screen.getByLabelText("Activity")).toHaveValue("repeats");
+  expect(document.querySelector(".app")).toHaveClass("theme-aware");
 });
 
 test("Styles route renders the catalogue", async () => {
