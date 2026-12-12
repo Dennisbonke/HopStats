@@ -1254,6 +1254,7 @@ async function expectLegacyButtonCompatibility(page: Page, context: string) {
 }
 
 async function expectInventoryColumns(table: Locator) {
+  await expect(table).toBeVisible();
   const geometry = await table.evaluate((element) => {
     const headers = Array.from(element.querySelectorAll("thead th"));
     const cells = Array.from(
@@ -1402,7 +1403,19 @@ test("grouped Inventory stays readable and wraps at mobile and desktop widths", 
       }
     }
   }
-  await groupToggle.uncheck();
+  // Changing grouping reloads the records and can briefly replace the table.
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/v1/inventory" &&
+        !url.searchParams.has("group_by") &&
+        response.request().method() === "GET" &&
+        response.ok()
+      );
+    }),
+    groupToggle.uncheck(),
+  ]);
   await expect(page.locator(".inventory-style-group")).toHaveCount(0);
   for (const width of [701, 1280]) {
     await page.setViewportSize({ width, height: 844 });
