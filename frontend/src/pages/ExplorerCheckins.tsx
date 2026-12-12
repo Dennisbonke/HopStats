@@ -34,6 +34,10 @@ import {
   saveExplorerScroll,
 } from "../utils/explorer";
 import CheckinExplorerFilters from "./CheckinExplorerFilters";
+import {
+  type OptionDimension,
+  useCheckinEntityLabels,
+} from "./useCheckinEntityLabels";
 import "./CheckinExplorer.css";
 
 function BeerIdentity({ beer }: { beer: CheckinBeer }) {
@@ -208,11 +212,17 @@ export default function ExplorerCheckins() {
   const location = useLocation();
   const navigationType = useNavigationType();
   const [params, setParams] = useSearchParams();
-  const { scope, error, view, sort, page, pageSize, drilldown } = useMemo(
-    () => readCheckinUrl(params),
-    [params],
-  );
-  const [names, setNames] = useState<Record<string, string>>({});
+  const {
+    scope,
+    error,
+    view,
+    sort,
+    page,
+    pageSize,
+    drilldown,
+    populationModified,
+  } = useMemo(() => readCheckinUrl(params), [params]);
+  const names = useCheckinEntityLabels(scope);
   const filters = scopeParams(scope);
   const filterKey = filters.toString();
   const query = new URLSearchParams(filters);
@@ -318,24 +328,28 @@ export default function ExplorerCheckins() {
             ← Back to {returnLabels[drilldown.source]}
           </Link>
           <p>
-            Opened from{" "}
+            Original{" "}
             {drilldown.range === "cumulative"
               ? "cumulative selection"
               : "selection"}{" "}
             · {drilldown.label}
           </p>
+          {populationModified === true && (
+            <p role="status">
+              Current filters differ from the original selection.
+            </p>
+          )}
+          {populationModified === null && (
+            <p>Original filters are unavailable for comparison.</p>
+          )}
         </div>
       )}
       <CheckinExplorerFilters
         key={`${filterKey}:${formReset}`}
         scope={scope}
         apply={scopeChange}
-        onName={(dimension, option) =>
-          setNames((previous) => ({
-            ...previous,
-            [`${dimension}=${option.value}`]: option.label,
-          }))
-        }
+        optionName={names.label}
+        onName={names.remember}
       />
       {filters.size > 0 && (
         <div
@@ -349,7 +363,7 @@ export default function ExplorerCheckins() {
             const display =
               filter === "venue_country_state"
                 ? availabilityLabels[value as keyof typeof availabilityLabels]
-                : (names[`${filter}=${value}`] ?? value);
+                : names.label(filter as OptionDimension, value);
             return (
               <button
                 key={filter}

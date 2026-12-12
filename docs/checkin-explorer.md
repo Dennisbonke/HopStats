@@ -85,6 +85,10 @@ lookups and `GET /api/v1/explore/checkin-options/{serving_type|brewery_country|v
 for imported text values. Both offer literal search, offset and bounded pages.
 Options come from the account's imported check-ins across all dates. Applying
 an option can produce an empty intersection with other filters.
+Selected entities are resolved by ID when opening a filtered URL. Selection
+names are shared by chips and pickers. A missing or failed name lookup leaves
+the ID filter intact and removable. The full option list loads on opening
+its picker.
 
 The SQLAlchemy `checkin_population` is shared by the summary, the check-in
 page and the grouped beer page. The account/time and account/beer/time/ID
@@ -106,8 +110,16 @@ point. Existing Analytics cumulative values include the lifetime baseline,
 so those selections omit the lower date boundary. `range=cumulative` labels
 the origin context. The serialized boundaries are the actual query contract.
 
-Origin metadata uses `source`, `label`, `metric`, `range` and `from` and is
-kept out of the API query. Allowed return routes are Dashboard, Analytics
+Origin metadata uses `source`, `label`, `metric`, `range`, `from` and
+`original` and is kept out of the API query. `original` is a bounded encoded
+query string containing only the original scope predicates, including the
+activity implied by the metric. The top-level predicates always define the
+current population. The original label and return URL survive changes to
+the current filters. Comparison normalizes defaults, parameter ordering,
+numeric spellings and exact timestamp offsets. Older links without an original
+scope, or links with malformed original scope metadata, retain the return link
+when its destination is valid and show that the comparison is unavailable.
+Allowed return routes are Dashboard, Analytics
 and existing Beer, Brewery and Style detail routes corresponding to the
 source. Internal query parameters such as Analytics period and zoom survive
 the return flow. Foreign URLs, fragments and nested return parameters are

@@ -1,4 +1,5 @@
 import { CHECKIN_EXPLORER_PATH } from "./explorer";
+import { validDay, validThreshold } from "../pages/explorerState";
 
 export const scopeLabels = {
   search: "Beer or brewery",
@@ -67,6 +68,7 @@ const resultKeys = ["page", "page_size", "view", "sort"] as const;
 const checkinKeys = new Set<string>([
   ...scopeKeys,
   ...originKeys,
+  "original",
   ...resultKeys,
 ]);
 
@@ -128,6 +130,128 @@ export function scopeParams(scope: CheckinScope) {
   return params;
 }
 
+const MAX_ORIGINAL_LENGTH = 4500;
+const maxEntityId = "9223372036854775807";
+
+export function validCheckinEntityId(id: string) {
+  return (
+    /^[1-9][0-9]{0,18}$/.test(id) &&
+    (id.length < maxEntityId.length || id <= maxEntityId)
+  );
+}
+
+function normalizedScope(scope: CheckinScope) {
+  const values = scopeParams(scope);
+  if (scope.activity === "all") values.delete("activity");
+  if (scope.search) {
+    // SQLite's literal name search folds ASCII case.
+    values.set(
+      "search",
+      scope.search.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+    );
+  }
+  for (const id of [scope.beer_id, scope.brewery_id, scope.style_id]) {
+    if (id && !validCheckinEntityId(id)) return null;
+  }
+
+  if (
+    [scope.start, scope.end].some((day) => day && !validDay(day)) ||
+    (scope.start && scope.end && scope.start > scope.end) ||
+    ((scope.start || scope.end) && (scope.start_at || scope.end_before))
+  )
+    return null;
+  try {
+    const zone = new Intl.DateTimeFormat("en", {
+      timeZone: scope.timezone ?? "Europe/Amsterdam",
+    }).resolvedOptions().timeZone;
+    if ((scope.start || scope.end) && zone !== "Europe/Amsterdam")
+      values.set("timezone", zone);
+    else values.delete("timezone");
+  } catch {
+    return null;
+  }
+  for (const key of ["start_at", "end_before"] as const) {
+    const value = scope[key];
+    if (!value) continue;
+    const match =
+      /^(\d{4}-\d{2}-\d{2})(T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(
+        value,
+      );
+    if (!match || !validDay(match[1])) return null;
+    const second = Date.parse(match[1] + match[2] + match[4]);
+    if (!Number.isFinite(second)) return null;
+    // Keep SQLite's microsecond boundary when normalizing offset timestamps.
+    values.set(
+      key,
+      new Date(second).toISOString().slice(0, -5) +
+        "." +
+        (match[3] ?? "").padEnd(6, "0") +
+        "Z",
+    );
+  }
+  const exactStart = values.get("start_at");
+  const exactEnd = values.get("end_before");
+  if (exactStart && exactEnd && exactStart >= exactEnd) return null;
+
+  for (const dimension of ["rating", "abv"] as const) {
+    const low = scope[`${dimension}_min`];
+    const high = scope[`${dimension}_max`];
+    const excludeLow = scope[`${dimension}_min_exclusive`];
+    const excludeHigh = scope[`${dimension}_max_exclusive`];
+    const missing = dimension === "rating" ? scope.unrated : scope.abv_missing;
+    if (
+      (missing && (low || high)) ||
+      (excludeLow && !low) ||
+      (excludeHigh && !high)
+    )
+      return null;
+    for (const key of [`${dimension}_min`, `${dimension}_max`] as const) {
+      const bound = scope[key];
+      if (!bound) continue;
+      const number = Number(bound);
+      if (
+        !validThreshold(bound.replace(/^\+/, ""), dimension === "rating") ||
+        number > 999.99
+      )
+        return null;
+      values.set(key, number.toFixed(2));
+    }
+    if (
+      low &&
+      high &&
+      (Number(low) > Number(high) ||
+        (Number(low) === Number(high) && (excludeLow || excludeHigh)))
+    )
+      return null;
+  }
+  if (
+    (scope.brewery_missing && (scope.brewery_id || scope.brewery_country)) ||
+    (scope.style_missing && scope.style_id) ||
+    (scope.serving_missing && scope.serving_type) ||
+    (scope.brewery_country_missing && scope.brewery_country) ||
+    (scope.venue_country_state && scope.venue_country)
+  )
+    return null;
+  values.sort();
+  return values.toString();
+}
+
+function readOriginal(params: URLSearchParams) {
+  const raw = params.get("original");
+  if (
+    params.getAll("original").length !== 1 ||
+    raw === null ||
+    raw.length > MAX_ORIGINAL_LENGTH ||
+    /%(?![\da-f]{2})/i.test(raw)
+  )
+    return null;
+  const original = new URLSearchParams(raw);
+  if ([...original.keys()].some((key) => !Object.hasOwn(scopeLabels, key)))
+    return null;
+  const { scope, error } = readScope(original);
+  return error || normalizedScope(scope) === null ? null : scope;
+}
+
 export function drilldownLink(selection: DrilldownSelection) {
   const destination = safeDrilldownReturn(selection.source, selection.returnTo);
   if (!destination || !selection.label.trim() || selection.label.length > 160)
@@ -136,6 +260,13 @@ export function drilldownLink(selection: DrilldownSelection) {
   if (selection.metric === "discoveries" || selection.metric === "repeats")
     scope.activity = selection.metric;
   const params = scopeParams(scope);
+  const original = params.toString();
+  if (
+    original.length > MAX_ORIGINAL_LENGTH ||
+    readOriginal(new URLSearchParams({ original })) === null
+  )
+    throw new Error("Invalid drill-down population");
+  params.set("original", original);
   if (
     (selection.view ??
       (selection.metric === "beers" ? "beers" : "checkins")) === "beers"
@@ -146,13 +277,14 @@ export function drilldownLink(selection: DrilldownSelection) {
   params.set("metric", selection.metric);
   params.set("range", selection.range);
   params.set("from", destination);
+  if (returnQueryLength(params) > 7800)
+    throw new Error("Drill-down URL is too long");
   return `${CHECKIN_EXPLORER_PATH}?${params}`;
 }
 
 export function readDrilldown(
   params: URLSearchParams,
-  scope: CheckinScope,
-): DrilldownSelection | null {
+): (Omit<DrilldownSelection, "scope"> & { scope: CheckinScope | null }) | null {
   if (originKeys.some((key) => params.getAll(key).length !== 1)) return null;
   const source = params.get("source") as DrilldownSource;
   const label = params.get("label")?.trim();
@@ -170,9 +302,21 @@ export function readDrilldown(
   )
     return null;
   const returnTo = safeDrilldownReturn(source, params.get("from") ?? "");
+  const scope = readOriginal(params);
+  const scopeMatchesMetric =
+    (metric !== "discoveries" && metric !== "repeats") ||
+    scope?.activity === metric;
   const view = params.get("view") === "beers" ? "beers" : "checkins";
   return returnTo
-    ? { source, label, scope, metric, range, view, returnTo }
+    ? {
+        source,
+        label,
+        scope: scopeMatchesMetric ? scope : null,
+        metric,
+        range,
+        view,
+        returnTo,
+      }
     : null;
 }
 
@@ -189,17 +333,16 @@ function readBoundedNumber(
     : null;
 }
 
-export function readCheckinUrl(params: URLSearchParams) {
+function returnQueryLength(params: URLSearchParams) {
+  return new URLSearchParams({
+    returnTo: `${CHECKIN_EXPLORER_PATH}?${params}`,
+  }).toString().length;
+}
+
+function readScope(params: URLSearchParams) {
   const scope: CheckinScope = {};
   let error: string | null = null;
-  const returnQuery = new URLSearchParams({
-    returnTo: `${CHECKIN_EXPLORER_PATH}?${params}`,
-  });
-  if (returnQuery.toString().length > 7800)
-    error = "The check-in filter URL is too long.";
-  else if ([...params.keys()].some((key) => !checkinKeys.has(key)))
-    error = "The URL contains an unknown check-in filter.";
-  for (const key of [...scopeKeys, ...resultKeys]) {
+  for (const key of scopeKeys) {
     if (params.getAll(key).length > 1)
       error = "Use one value per check-in filter.";
   }
@@ -225,6 +368,23 @@ export function readCheckinUrl(params: URLSearchParams) {
       (scope as Partial<Record<ScopeKey, string>>)[key] = value;
     }
   }
+  return { scope, error };
+}
+
+export function readCheckinUrl(params: URLSearchParams) {
+  const { scope, error: scopeError } = readScope(params);
+  let error = scopeError;
+  if (returnQueryLength(params) > 7800)
+    error = "The check-in filter URL is too long.";
+  else if ([...params.keys()].some((key) => !checkinKeys.has(key)))
+    error = "The URL contains an unknown check-in filter.";
+  for (const key of resultKeys) {
+    if (params.getAll(key).length > 1)
+      error = "Use one value per check-in filter.";
+  }
+  const drilldown = readDrilldown(params);
+  const population = normalizedScope(scope);
+  const original = drilldown?.scope ? normalizedScope(drilldown.scope) : null;
   const page = readBoundedNumber(params, "page", 1, 2147483647);
   const pageSize = readBoundedNumber(params, "page_size", 25, 100);
   if (page === null || pageSize === null) error = "Invalid page or page size.";
@@ -241,7 +401,8 @@ export function readCheckinUrl(params: URLSearchParams) {
     pageSize: pageSize ?? 25,
     view: (view === "beers" ? "beers" : "checkins") as CheckinView,
     sort: sort as CheckinSort,
-    drilldown: readDrilldown(params, scope),
+    drilldown,
+    populationModified: original === null ? null : population !== original,
   };
 }
 
@@ -267,5 +428,7 @@ export function clearCheckinUrl(
       if (value) clean.set(key, value);
     }
   }
+  if (retainOrigin && readOriginal(params) !== null)
+    clean.set("original", params.get("original")!);
   return clean;
 }

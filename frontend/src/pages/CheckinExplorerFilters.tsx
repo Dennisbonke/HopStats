@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 import {
   type CheckinOption,
-  type EntityDimension,
-  type TextDimension,
   fetchCheckinOptions,
 } from "../api/checkinExplorer";
 import { Button, FormField } from "../components/ui";
 import { type CheckinScope, scopeLabels } from "../utils/checkinDrilldown";
 
-type OptionDimension = EntityDimension | TextDimension;
+import type { OptionDimension } from "./useCheckinEntityLabels";
 type Change = <K extends keyof CheckinScope>(
   key: K,
   value: CheckinScope[K],
@@ -17,10 +15,14 @@ type Change = <K extends keyof CheckinScope>(
 function OptionPicker({
   dimension,
   value,
+  selectedName,
+  onName,
   select,
 }: {
   dimension: OptionDimension;
   value: string;
+  selectedName: string;
+  onName: (dimension: OptionDimension, option: CheckinOption) => void;
   select: (option: CheckinOption | undefined) => void;
 }) {
   const label = scopeLabels[dimension];
@@ -29,7 +31,6 @@ function OptionPicker({
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
-  const [known, setKnown] = useState<CheckinOption>();
   const [result, setResult] = useState<{
     key: string;
     items: CheckinOption[];
@@ -58,6 +59,14 @@ function OptionPicker({
     return () => controller.abort();
   }, [open, key, dimension, search, offset]);
 
+  const selectedOption =
+    open && result?.key === key
+      ? result.items.find((item) => item.value === value)
+      : undefined;
+  useEffect(() => {
+    if (selectedOption) onName(dimension, selectedOption);
+  }, [dimension, onName, selectedOption]);
+
   function submitSearch() {
     setSearch(draft.trim());
     setOffset(0);
@@ -70,7 +79,7 @@ function OptionPicker({
     >
       <summary>
         {label}
-        {value && `: ${known?.value === value ? known.label : value}`}
+        {value && `: ${selectedName}`}
       </summary>
       {open && (
         <div className="checkin-picker-controls">
@@ -116,20 +125,17 @@ function OptionPicker({
                     const picked = result.items.find(
                       (item) => item.value === event.target.value,
                     );
-                    setKnown(picked);
                     select(picked);
                   }}
                 >
                   <option value="">Any</option>
                   {value &&
                     !result.items.some((item) => item.value === value) && (
-                      <option value={value}>
-                        {known?.value === value ? known.label : value}
-                      </option>
+                      <option value={value}>{selectedName}</option>
                     )}
                   {result.items.map((item) => (
                     <option key={item.value} value={item.value}>
-                      {item.label}
+                      {item.value === value ? selectedName : item.label}
                     </option>
                   ))}
                 </select>
@@ -245,10 +251,12 @@ const dimensions = [
 export default function CheckinExplorerFilters({
   scope,
   apply,
+  optionName,
   onName,
 }: {
   scope: CheckinScope;
   apply: (scope: CheckinScope) => void;
+  optionName: (dimension: OptionDimension, value: string) => string;
   onName: (dimension: OptionDimension, option: CheckinOption) => void;
 }) {
   const [draft, setDraft] = useState(scope);
@@ -333,6 +341,8 @@ export default function CheckinExplorerFilters({
                   <OptionPicker
                     dimension={dimension}
                     value={draft[dimension] ?? ""}
+                    selectedName={optionName(dimension, draft[dimension] ?? "")}
+                    onName={onName}
                     select={(option) => {
                       change(dimension, option?.value);
                       if (option) {

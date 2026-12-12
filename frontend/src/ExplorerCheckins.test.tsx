@@ -76,9 +76,9 @@ function BeerDetail() {
     </Link>
   );
 }
-function show(path = base) {
+function show(path = base, previous?: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={previous ? [previous, path] : [path]}>
       <Routes>
         <Route path="/analytics" element={<p>Analytics origin</p>} />
         <Route path="/explore" element={<ExplorerLayout />}>
@@ -92,18 +92,43 @@ function show(path = base) {
   );
 }
 
+const optionFixtures = {
+  beers: [
+    { id: checkinBeer.id, name: checkinBeer.name },
+    { id: 2, name: "Apricot Saison" },
+  ],
+  breweries: [checkinBeer.brewery],
+  styles: [checkinBeer.style],
+};
+
 function stubResults(
   respond?: (
     query: URLSearchParams,
     signal: AbortSignal,
   ) => Response | Promise<Response>,
+  options?: (
+    target: URL,
+    signal: AbortSignal,
+  ) => Response | Promise<Response> | undefined,
 ) {
   const requests = vi.fn((url: string, init: RequestInit) => {
     const target = new URL(url, "http://localhost");
-    if (target.pathname === "/api/v1/explore/filter-options/styles")
+    if (target.pathname.startsWith("/api/v1/explore/filter-options/")) {
+      const result = options?.(target, init.signal!);
+      if (result) return Promise.resolve(result);
+      const dimension = target.pathname
+        .split("/")
+        .at(-1) as keyof typeof optionFixtures;
+      const selected = target.searchParams.get("selected_id");
       return Promise.resolve(
-        Response.json({ items: [checkinBeer.style], has_more: false }),
+        Response.json({
+          items: optionFixtures[dimension].filter(
+            (option) => !selected || String(option.id) === selected,
+          ),
+          has_more: false,
+        }),
       );
+    }
     expect(target.pathname).toBe("/api/v1/explore/checkins");
     return Promise.resolve(
       respond?.(target.searchParams, init.signal!) ??
@@ -366,4 +391,240 @@ test("uses distinct content link colors with AA contrast on light and dark surfa
       }
     }
   }
+});
+
+const modified = "Current filters differ from the original selection.";
+const chip = (label: string) =>
+  screen.getByRole("button", { name: `Remove ${label} filter` });
+const backToAnalytics = () =>
+  screen.getByRole("link", { name: /Back to Analytics/ });
+
+test("compares normalized population predicates and safely handles older and malformed origins", () => {
+  const url = new URL(
+    drilldownLink({
+      ...selection,
+      scope: {
+        ...selection.scope,
+        search: "Midnight",
+        timezone: "Europe/Amsterdam",
+      },
+    }),
+    "http://localhost",
+  );
+  const original = url.searchParams.get("original");
+  url.searchParams.delete("timezone");
+  url.searchParams.delete("rating_min");
+  url.searchParams.append("rating_min", "0e0");
+  url.searchParams.set("rating_max", "2.5");
+  url.searchParams.set("rating_min_exclusive", "false");
+  url.searchParams.set("search", " midnight ");
+  url.searchParams.set("sort", "oldest");
+  expect(readCheckinUrl(url.searchParams).populationModified).toBe(false);
+  url.searchParams.delete("rating_max_exclusive");
+  expect(readCheckinUrl(url.searchParams).populationModified).toBe(true);
+  url.searchParams.set("rating_max_exclusive", "true");
+  url.searchParams.set("end", "2026-01-01");
+  expect(readCheckinUrl(url.searchParams).populationModified).toBe(true);
+  url.searchParams.set("end", "2025-12-31");
+  url.searchParams.set("activity", "all");
+  expect(readCheckinUrl(url.searchParams).populationModified).toBe(true);
+  url.searchParams.delete("original");
+  expect(readCheckinUrl(url.searchParams).drilldown?.scope).toBeNull();
+  for (const bad of [
+    `${original}&view=beers`,
+    "beer_id=1&beer_id=2",
+    "start=invalid",
+    "rating_min=4&rating_max=1",
+    "search=" + "a".repeat(4500),
+  ]) {
+    url.searchParams.set("original", bad);
+    const parsed = readCheckinUrl(url.searchParams);
+    expect(parsed.populationModified).toBeNull();
+    expect(parsed.drilldown?.returnTo).toBe(selection.returnTo);
+  }
+  url.searchParams.set("from", "//evil.test/");
+  expect(readCheckinUrl(url.searchParams).drilldown).toBeNull();
+});
+
+test("tracks population edits and restores the original context through history, reload and Beer Detail", async () => {
+  const requests = stubResults();
+  const path = drilldownLink({
+    ...selection,
+    scope: { ...selection.scope, beer_id: "1" },
+    view: "checkins",
+  });
+  let view = show(path);
+  expect(
+    await screen.findByText(/Original cumulative selection · December repeats/),
+  ).toBeVisible();
+  expect(screen.queryByText(modified)).not.toBeInTheDocument();
+  choose("Results per page", "10");
+  await screen.findByText("Page 1 of 2");
+  click("Next");
+  await screen.findByText("Page 2 of 2");
+  choose("Sort by", "oldest");
+  await screen.findByText("Page 1 of 2");
+  const row = within(
+    screen.getByRole("list", { name: "Matching check-ins" }),
+  ).getAllByRole("listitem")[0];
+  fireEvent.click(row.querySelector("summary")!);
+  expect(within(row).getByText(longComment)).toBeVisible();
+  fireEvent.click(screen.getByRole("link", { name: "Matching beers" }));
+  await screen.findByRole("list", { name: "Matching beers" });
+  expect(screen.queryByText(modified)).not.toBeInTheDocument();
+
+  choose("Search beer and brewery names", "Midnight");
+  click("Apply filters");
+  expect(screen.getByText(modified)).toBeVisible();
+  const modifiedUrl = currentUrl().pathname + currentUrl().search;
+  click("Remove Beer or brewery filter");
+  expect(screen.queryByText(modified)).not.toBeInTheDocument();
+  click("Browser back");
+  expect(screen.getByText(modified)).toBeVisible();
+  click("Browser forward");
+  expect(screen.queryByText(modified)).not.toBeInTheDocument();
+  click("Remove Beer filter");
+  expect(screen.getByText(modified)).toBeVisible();
+  click("Browser back");
+  expect(screen.queryByText(modified)).not.toBeInTheDocument();
+  click("Clear all filters");
+  expect(screen.getByText(modified)).toBeVisible();
+  expect(backToAnalytics()).toHaveAttribute("href", selection.returnTo);
+  click("Browser back");
+  expect(screen.queryByText(modified)).not.toBeInTheDocument();
+
+  view.unmount();
+  view = show(modifiedUrl);
+  const list = await screen.findByRole("list", { name: "Matching beers" });
+  expect(screen.getByText(modified)).toBeVisible();
+  await waitFor(() => expect(chip("Beer")).toHaveTextContent(checkinBeer.name));
+  fireEvent.click(within(list).getByRole("link", { name: checkinBeer.name }));
+  const back = screen.getByRole("link", { name: "Back to filtered check-ins" });
+  expect(back).toHaveAttribute("href", modifiedUrl);
+  fireEvent.click(back);
+  expect(await screen.findByText(modified)).toBeVisible();
+  await waitFor(() => expect(chip("Beer")).toHaveTextContent(checkinBeer.name));
+  expect(backToAnalytics()).toHaveAttribute("href", selection.returnTo);
+  for (const [url] of requests.mock.calls.filter(([url]) =>
+    url.includes("/checkins?"),
+  )) {
+    expect(new URL(url, "http://localhost").searchParams.has("original")).toBe(
+      false,
+    );
+  }
+});
+
+test("resolves all URL-selected entity names and keeps full picker lists lazy", async () => {
+  const calls = stubResults(undefined, (target) => {
+    if (
+      target.pathname.endsWith("/styles") &&
+      !target.searchParams.has("selected_id")
+    )
+      return Response.json({ items: [], has_more: false });
+  });
+  const selectedRequests = () =>
+    calls.mock.calls.filter(([url]) => url.includes("selected_id="));
+  const path = `${base}?beer_id=1&brewery_id=3&style_id=7&page_size=10`;
+  show(path);
+  await waitFor(() => {
+    expect(chip("Beer")).toHaveTextContent(checkinBeer.name);
+    expect(chip("Brewery")).toHaveTextContent(checkinBeer.brewery.name);
+    expect(chip("Observed style")).toHaveTextContent(checkinBeer.style.name);
+  });
+  expect(selectedRequests()).toHaveLength(3);
+  expect(
+    calls.mock.calls.filter(([url]) => url.includes("/filter-options/")),
+  ).toHaveLength(3);
+  click("Next");
+  await screen.findByText("Page 2 of 2");
+  choose("Sort by", "oldest");
+  await screen.findByText("Page 1 of 2");
+  expect(selectedRequests()).toHaveLength(3);
+  open("More check-in filters");
+  for (const [label, name] of [
+    ["Beer", checkinBeer.name],
+    ["Brewery", checkinBeer.brewery.name],
+    ["Observed style", checkinBeer.style.name],
+  ]) {
+    expect(
+      screen
+        .getByText(`${label}: ${name}`, { selector: "summary" })
+        .closest("details"),
+    ).not.toHaveAttribute("open");
+  }
+  open(`Observed style: ${checkinBeer.style.name}`);
+  const picker = await screen.findByRole("combobox", {
+    name: "Observed style",
+  });
+  expect(picker).toHaveValue("7");
+  expect(
+    within(picker).getByRole("option", { name: checkinBeer.style.name }),
+  ).toBeVisible();
+  expect(
+    calls.mock.calls.filter(([url]) => url.includes("/filter-options/")),
+  ).toHaveLength(4);
+  click("Remove Observed style filter");
+  expect(
+    screen.queryByRole("button", { name: "Remove Observed style filter" }),
+  ).not.toBeInTheDocument();
+  expect(chip("Beer")).toHaveTextContent(checkinBeer.name);
+  expect(selectedRequests()).toHaveLength(3);
+});
+
+test("cancels selected-ID lookups on history changes and ignores late names", async () => {
+  let obsolete: AbortSignal | undefined;
+  let finish: ((response: Response) => void) | undefined;
+  const calls = stubResults(undefined, (target, signal) => {
+    if (target.searchParams.get("selected_id") === "1") {
+      obsolete = signal;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    }
+  });
+  show(`${base}?beer_id=1`, `${base}?beer_id=2`);
+  expect(chip("Beer")).toHaveTextContent("Beer #1");
+  click("Browser back");
+  await waitFor(() => expect(chip("Beer")).toHaveTextContent("Apricot Saison"));
+  expect(obsolete?.aborted).toBe(true);
+  await act(async () =>
+    finish?.(
+      Response.json({
+        items: [{ id: 1, name: "Obsolete name" }],
+        has_more: false,
+      }),
+    ),
+  );
+  expect(chip("Beer")).toHaveTextContent("Apricot Saison");
+  expect(
+    screen.queryByText("Obsolete name", { exact: false }),
+  ).not.toBeInTheDocument();
+  click("Browser forward");
+  expect(chip("Beer")).toHaveTextContent("Beer #1");
+  expect(
+    calls.mock.calls.filter(([url]) => url.includes("selected_id=")),
+  ).toHaveLength(3);
+  click("Remove Beer filter");
+  expect(obsolete?.aborted).toBe(true);
+  expect(currentUrl().searchParams.has("beer_id")).toBe(false);
+});
+
+test("keeps unavailable entity filters removable without blocking results", async () => {
+  stubResults(undefined, (target) => {
+    if (target.pathname.endsWith("/breweries"))
+      return new Response(null, { status: 503 });
+  });
+  show(`${base}?beer_id=900&brewery_id=901`);
+  await screen.findByText("No check-ins match these filters.");
+  await waitFor(() => {
+    expect(chip("Beer")).toHaveTextContent("Beer #900 (name unavailable)");
+    expect(chip("Brewery")).toHaveTextContent(
+      "Brewery #901 (name unavailable)",
+    );
+  });
+  expect(currentUrl().searchParams.get("beer_id")).toBe("900");
+  expect(currentUrl().searchParams.get("brewery_id")).toBe("901");
+  click("Remove Brewery filter");
+  expect(currentUrl().searchParams.get("brewery_id")).toBeNull();
+  expect(chip("Beer")).toHaveTextContent("Beer #900 (name unavailable)");
 });
