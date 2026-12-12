@@ -9,7 +9,7 @@ from sqlalchemy import Integer, Select, String, asc, cast, desc, func, or_, sele
 from sqlalchemy.orm import Session
 
 from ..db import begin_sqlite_transaction
-from ..models import Beer, BeerStyle, Brewery, Checkin, Venue
+from ..models import Beer, BeerStyle, Brewery, Checkin, InventoryItem, Venue
 from ..schemas.explore import (
     ExploreBeerDetailResponse,
     ExploreBeerListResponse,
@@ -23,7 +23,9 @@ from ..schemas.explore import (
     ExploreOptionsResponse,
     ExploreRatingPoint,
 )
+from .inventory import authoritative_inventory_source_id, confirmed_inventory_items
 from .reference_styles import eligible_reference_style_names
+from .style_completion import diagnostic_scope
 
 
 class ExploreService:
@@ -43,6 +45,7 @@ class ExploreService:
         brewery_id: list[int] | None = None,
         style_id: list[int] | None = None,
         reference_style: str | None = None,
+        diagnostic: str | None = None,
         abv_min: Decimal | None = None,
         abv_max: Decimal | None = None,
         rating_min: Decimal | None = None,
@@ -110,6 +113,9 @@ class ExploreService:
             query = query.where(
                 func.normalize_style_name(func.coalesce(BeerStyle.name, "")).in_(names)
             )
+        if diagnostic is not None:
+            diagnostic_style_id, _ = diagnostic_scope(self.session, user_id, diagnostic)
+            query = query.where(BeerStyle.id == diagnostic_style_id)
         if abv_min is not None:
             query = query.where(Beer.abv >= abv_min)
         if abv_max is not None:
@@ -182,7 +188,9 @@ class ExploreService:
     def _personal_history(self, user_id: int, beer_id: int):
         return (Checkin.user_id == user_id, Checkin.beer_id == beer_id)
 
-    def detail(self, user_id: int, beer_id: int) -> ExploreBeerDetailResponse:
+    def detail(self, user_id: int, beer_id: int, *, inventory=False) -> ExploreBeerDetailResponse:
+        if inventory:
+            begin_sqlite_transaction(self.session)
         scope = self._personal_history(user_id, beer_id)
         stats = self.session.execute(
             select(
@@ -196,7 +204,7 @@ class ExploreService:
             ).where(*scope)
         ).one()
         count, rated, total, low, high, first, last = stats
-        if not count:
+        if not count and not (inventory and self._owns_confirmed_inventory_beer(user_id, beer_id)):
             raise HTTPException(status_code=404, detail="Beer not found")
         beer, brewery, style = self.session.execute(
             select(Beer, Brewery, BeerStyle)
@@ -229,6 +237,20 @@ class ExploreService:
                 for p in points
             ],
             untappd_url=_untappd_url(beer.source_system, beer.external_id, "beer"),
+        )
+
+    def _owns_confirmed_inventory_beer(self, user_id: int, beer_id: int) -> bool:
+        source_id = authoritative_inventory_source_id(self.session, user_id)
+        return (
+            source_id is not None
+            and self.session.scalar(
+                select(InventoryItem.id)
+                .where(
+                    InventoryItem.beer_id == beer_id, *confirmed_inventory_items(user_id, source_id)
+                )
+                .limit(1)
+            )
+            is not None
         )
 
     def checkins(

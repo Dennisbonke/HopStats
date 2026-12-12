@@ -211,3 +211,134 @@ normalization as Completion. It filters the signed-in account's beer history
 without encoding or binding every observed ID. A saved key follows the active
 catalogue and returns HTTP 404 if the key no longer identifies an eligible
 style. When combined with an explicit style ID filter, both filters apply.
+
+## M11.5.2 — Extended Style Completion
+
+Implementation is in the feature branch. CI, independent review, acceptance and
+deployment are tracked separately. The approved catalogue remains version
+`2026-12-11.1` with 1,450 current identities, 282 eligible styles, 1,168
+excluded styles and 67 presentation families.
+
+### Dashboard and Completion views
+
+The Dashboard shows eligible styles completed, completion percentage, missing
+styles, first discoveries in the current Europe/Amsterdam calendar year and the
+number of distinct missing styles represented by confirmed inventory. The widget
+links to Completion and directly to its Inventory view. An unavailable
+catalogue yields no completion counts.
+
+Under Explorer → Styles → Completion, use **Progress**, **History** or
+**Inventory**. The completion totals, catalogue provenance and style diagnostics
+are available in all three views. Progress retains family grouping, canonical
+and alias search, filters and sorting. An explicit availability filter shows
+only missing styles with known inventory counts and overrides the Status
+selection while active. Clearing availability restores the previous Status
+selection. Overall and family totals always refer to all eligible styles.
+
+### Missing-style export
+
+From Progress, export all missing styles or the missing styles included by the
+current filters. The selected sort applies within families for both scopes.
+Empty scopes show a message and disable the download. The browser builds a UTF-8
+download with the catalogue version and Amsterdam export date in its filename.
+
+- CSV contains `canonical_style_key`, `canonical_style_name`, `family`,
+  `category` and `catalogue_version`. Text fields are escaped and
+  formula-like values are prefixed with an apostrophe. When inventory is
+  included, `confirmed_unique_beers`, `confirmed_units` and
+  `inventory_availability` are appended. Unknown availability uses blank
+  counts and `unknown`. Known inventory uses numeric counts including zero,
+  and either `available` or `unavailable`.
+- Plain text gives the export heading, catalogue version, scope, family
+  headings and canonical style names, with optional inventory annotations.
+
+Inventory columns and annotations are included by default and can be turned off.
+
+### Retrospective history
+
+History answers how many styles eligible under **today’s active catalogue**
+had been discovered by a given date. It uses each canonical style’s earliest
+check-in, including unrated check-ins and deduplicating equivalent observed
+names. Corrected imports and changes to the active catalogue can change earlier
+values. Historical eligibility and the date a catalogue was installed play no
+role in the timeline.
+
+Select all time, this year, the last 12 months or an inclusive custom range.
+The last 12 months end today and start the day after the corresponding date a
+year ago, clamped to February 28 when needed. The custom selector accepts dates
+from 1900 onward spanning at most 240 calendar months. Future dates do not
+generate buckets. Monthly, quarterly and yearly buckets follow Amsterdam
+calendar boundaries. Automatic uses months up to 24 calendar months, quarters
+up to 96 months, and years for longer ranges. The chart allows at most 600
+buckets and marks periods clipped by either edge of the range.
+
+Choose cumulative completed styles, completion percentage, or new discoveries
+per period. Discoveries before the start form the cumulative opening baseline.
+A selected family supplies its own eligible denominator. Empty periods are
+included inside the range. Select a chart period or use the keyboard-accessible
+period selector to see the new styles, their families, local discovery dates and
+links to the applicable Explorer detail or filtered beer list.
+
+### Confirmed inventory and allocations
+
+Inventory uses the signed-in account’s latest authoritative source, sorted by
+source creation time descending and ID descending. Only positive-quantity
+`external_id` and `exact` matches qualify. The linked beer must have an observed
+style resolving to a currently missing eligible canonical style. Inventory-only
+beers never contribute to check-in completion. No source means unknown coverage.
+A source with zero qualifying items provides known zero coverage.
+
+Each qualifying beer counts once regardless of how many inventory items or
+locations refer to it. Each qualifying item contributes its quantity once.
+Expanded beer details aggregate allocation rows per location and display full
+paths. Unallocated units are total item units minus allocated units. Beer
+profiles opened from Inventory can display a confirmed current inventory beer
+without personal check-ins. Profile access in that context is revalidated
+against the current account and current source.
+
+### Diagnostics, API and URL state
+
+Expand any diagnostic to inspect affected beers and their imported observed style
+or missing metadata, brewery, check-in count and first and last check-in times.
+Each beer appears once. The Beer Explorer group link applies an account-scoped
+`diagnostic` filter compatible with search, sorting, pagination and other
+filters, including `style_id` and `reference_style`. The filter can be removed.
+A diagnostic identity is `<kind>:<observed-style-id>` or
+`missing_metadata:null`. The snapshot provides that identity as a string to
+preserve large SQLite IDs. Invalid input returns 422. A well-formed diagnostic
+that no longer matches an account observation returns 404 from Beer Explorer.
+
+| Endpoint | Extended contract |
+| --- | --- |
+| `GET /api/v1/dashboard` | `style_completion` is null when the catalogue is unavailable. Otherwise it includes completion counts and percentage, `discovered_this_year` and nullable `inventory_missing_styles`. |
+| `GET /api/v1/explore/style-completion` | Adds `inventory` with source status and ID, total represented styles, unique beers and units, and a sparse map of positive counts by missing canonical style key. The diagnostic observations add `diagnostic_id`. |
+| `GET /api/v1/explore/style-completion/inventory/beers` | Accepts `style_key` and `catalogue_checksum`. Returns the current source, style totals, and beer rows with units, location allocations and unallocated units. |
+| `GET /api/v1/explore/style-completion/diagnostics/beers` | Accepts `diagnostic` and `catalogue_checksum`. Returns current beer and affected check-in totals, the observation name, and the page of affected beers with check-in counts and timestamps. |
+| `GET /api/v1/explore/beers/{id}?inventory=true` | Allows a confirmed positive-quantity beer from the current authoritative source to open in Beer Explorer. With zero check-ins, discovery dates are null and the profile has no check-in history. |
+
+Detail endpoints accept `page` and `page_size` (default 25, maximum 50).
+Rows sort by case-insensitive beer name and then ID. Responses include
+`catalogue_checksum`, `page`, `page_size` and `total`. The original summary,
+style and diagnostic endpoints remain available.
+
+The Completion URL omits `view` for Progress and uses `view=history` or
+`view=inventory` for the other views. Progress uses `search`, `family`,
+`category`, `status`, `sort` and `availability`. History uses the
+`history_range`, `history_start`, `history_end`, `history_family`,
+`history_granularity`, `history_metric` and `history_period` parameters.
+`inventory_style` and `diagnostic` each hold one expanded identity, optionally
+followed by `~<page>`. Detail return links and browser history restore the
+originating Completion URL. An intermediate Beer Explorer list retains a return
+link in browser history state.
+
+### Read snapshots and limitations
+
+The combined response computes completion, diagnostics and compact inventory
+counts in one SQLite read transaction against one active catalogue. Each later
+detail request gets its own read transaction. A changed catalogue or a scope
+that is no longer applicable returns 409. The client also compares the current
+detail totals, source or observation name with the combined snapshot. It offers
+one snapshot reload per refresh action and discards results from cancelled
+requests. Same-total changes to individual rows or allocations can appear on
+subsequent detail reads. Details always show the current page rather than an
+immutable copy of the original response.

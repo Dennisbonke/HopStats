@@ -3,6 +3,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, field_serializer
 
+from .style_completion import DashboardStyleCompletion
+
 
 class MatchCoverageResponse(BaseModel):
     external_id: int
@@ -42,6 +44,7 @@ class DashboardFreshnessResponse(BaseModel):
 
 
 class DashboardResponse(BaseModel):
+    style_completion: DashboardStyleCompletion | None = None
     total_checkins: int
     unique_beers: int
     unique_breweries: int

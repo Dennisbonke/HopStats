@@ -16,12 +16,30 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import {
   completionFixture,
+  diagnosticBeerFixture,
+  inventoryBeerFixture,
   longStyleName,
 } from "../responsive-tests/style-completion-fixtures";
 import ExplorerLayout from "./pages/ExplorerLayout";
 import ExplorerStyleCompletion from "./pages/ExplorerStyleCompletion";
 import { MAX_BEER_STYLE_IDS, readFilters } from "./pages/explorerState";
+import { completionHistory } from "./pages/styleCompletionHistory";
+import { missingStyleExport } from "./pages/styleCompletionExport";
 import { detailReturn } from "./utils/explorer";
+
+// DOM tests exercise the accessible period selector. Playwright covers the real chart layout.
+vi.mock("recharts", () => {
+  const ChartElement = () => null;
+  return {
+    Bar: ChartElement,
+    BarChart: ChartElement,
+    CartesianGrid: ChartElement,
+    ResponsiveContainer: ChartElement,
+    Tooltip: ChartElement,
+    XAxis: ChartElement,
+    YAxis: ChartElement,
+  };
+});
 
 const base = "/explore/styles/completion";
 const json = (value: unknown) => Response.json(value);
@@ -75,6 +93,7 @@ function show(url = base) {
           />
           <Route path="styles/:styleId" element={<Detail />} />
           <Route path="beers" element={<p>Beer Explorer</p>} />
+          <Route path="beers/:beerId" element={<Detail />} />
         </Route>
       </Routes>
       <Navigation />
@@ -334,3 +353,291 @@ test.each([101, MAX_BEER_STYLE_IDS, MAX_BEER_STYLE_IDS + 1])(
     }
   },
 );
+
+test("uses missing-only inventory filters and preserves global completion counts", async () => {
+  mockApi();
+  show(`${base}?status=completed&family=Cider`);
+  await screen.findByText("2 of 4 styles completed");
+  choose("Inventory availability", "available");
+  expect(screen.getByText("Dry Cider")).toBeVisible();
+  expect(
+    screen.getByText("1 confirmed beer · 4 units in inventory"),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Status")).toBeDisabled();
+  expect(screen.getByLabelText("Status")).toHaveValue("missing");
+  choose("Inventory availability", "unavailable");
+  expect(screen.getByText("No styles match these filters.")).toBeVisible();
+  choose("Family", "Ales");
+  expect(screen.getByText(longStyleName)).toBeVisible();
+  expect(
+    screen.getByText("0 confirmed beers · 0 units in inventory"),
+  ).toBeVisible();
+  expect(screen.getByText("2 of 4 styles completed")).toBeVisible();
+  choose("Inventory availability", "");
+  expect(screen.getByLabelText("Status")).toHaveValue("completed");
+  expect(screen.queryByText(longStyleName)).not.toBeInTheDocument();
+});
+
+test("export controls download the chosen scope and format and block empty output", async () => {
+  mockApi();
+  show(`${base}?family=Cider&status=completed`);
+  await screen.findByText("2 of 4 styles completed");
+  fireEvent.click(screen.getByText("Export missing styles"));
+  expect(
+    screen.getByRole("checkbox", { name: "Include inventory availability" }),
+  ).toBeChecked();
+  choose("Export scope", "filtered");
+  expect(
+    screen.getByText("No missing styles in this export scope."),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Download" })).toBeDisabled();
+  choose("Status", "missing");
+  choose("Export format", "txt");
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Include inventory availability" }),
+  );
+  const blobs: Blob[] = [];
+  const create = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    if (blob instanceof Blob) blobs.push(blob);
+    return "blob:export";
+  });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toMatch(
+        /^hopstats-missing-styles-2026-01-15\.1-\d{4}-\d{2}-\d{2}\.txt$/,
+      );
+    });
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(click).toHaveBeenCalledOnce();
+    expect(blobs[0].type).toBe("text/plain;charset=utf-8");
+    const content = await blobs[0].text();
+    expect(content).toContain("Current Progress filters\n\nCider\n- Dry Cider");
+    expect(content).not.toContain("inventory");
+    expect(content).not.toContain(longStyleName);
+  } finally {
+    create.mockRestore();
+    click.mockRestore();
+  }
+});
+
+test("exports UTF-8 names, escapes CSV and protects text fields from spreadsheet formulas", () => {
+  const special = {
+    ...completionFixture.styles[2],
+    name: ' =Café, "亜"\nline',
+    family: "@Family",
+    category: "Épices",
+  };
+  const styles = [completionFixture.styles[0], special];
+  const csv = missingStyleExport(styles, "2026-12-11.1", "all", "csv", true);
+  expect(csv).toContain('canonical_style_key","canonical_style_name"');
+  expect(csv).toContain(
+    '"\' =Café, ""亜""\nline","\'@Family","Épices","2026-12-11.1","","","unknown"',
+  );
+  expect(csv).not.toContain("Amber Ale");
+  expect(
+    missingStyleExport(
+      [completionFixture.styles[0]],
+      "v",
+      "filtered",
+      "csv",
+      false,
+    ),
+  ).toBeNull();
+  const known = missingStyleExport(
+    completionFixture.styles,
+    "v",
+    "all",
+    "csv",
+    true,
+    completionFixture.inventory,
+  );
+  expect(known).toContain(',"v",1,4,"available"');
+  expect(known).toContain(',"v",0,0,"unavailable"');
+});
+
+test("uses Amsterdam boundaries, opening baseline, continuous buckets and family percentages", () => {
+  const styles = [
+    {
+      ...completionFixture.styles[0],
+      first_checked_in_at: "2025-12-31T22:59:00Z",
+    },
+    {
+      ...completionFixture.styles[1],
+      first_checked_in_at: "2026-03-31T22:00:00Z",
+    },
+    ...completionFixture.styles.slice(2),
+  ];
+  const params = new URLSearchParams({
+    history_range: "custom",
+    history_start: "2026-01-01",
+    history_end: "2026-12-31",
+    history_family: "Ales",
+  });
+  const today = "2026-07-12";
+  const monthly = completionHistory(styles, params, today);
+  expect(monthly).toMatchObject({
+    baseline: 1,
+    granularity: "month",
+    eligible: 3,
+  });
+  expect(monthly.buckets).toHaveLength(7);
+  expect(monthly.buckets?.[0]).toMatchObject({
+    cumulative: 1,
+    percentage: 33.33,
+    newStyles: 0,
+  });
+  expect(monthly.buckets?.[3]).toMatchObject({
+    key: "2026-04-01",
+    cumulative: 2,
+    percentage: 66.67,
+    newStyles: 1,
+  });
+  expect(monthly.buckets?.at(-1)?.partial).toBe(true);
+  params.set("history_granularity", "quarter");
+  expect(
+    completionHistory(styles, params, today).buckets?.map(
+      (row) => row.newStyles,
+    ),
+  ).toEqual([0, 1, 0]);
+  params.set("history_granularity", "year");
+  expect(
+    completionHistory(styles, params, today).buckets?.map((row) => row.label),
+  ).toEqual(["2026"]);
+  params.delete("history_granularity");
+  params.set("history_start", "2020-01-01");
+  expect(completionHistory(styles, params, today).granularity).toBe("quarter");
+  params.set("history_start", "2016-01-01");
+  expect(completionHistory(styles, params, today).granularity).toBe("year");
+  params.set("history_start", "2026-02-31");
+  expect(completionHistory(styles, params, today).error).toMatch(
+    /valid start and end/,
+  );
+  params.set("history_start", "1900-01-01");
+  expect(completionHistory(styles, params, today).error).toMatch(
+    /240 calendar months/,
+  );
+});
+
+test("restores history selection and filters across tabs and style-detail navigation", async () => {
+  mockApi();
+  const start = `${base}?view=history&history_range=custom&history_start=2026-10-01&history_end=2026-11-10`;
+  await import("./pages/StyleCompletionHistory");
+  show(start);
+  await screen.findByLabelText("Discoveries by period");
+  choose("Discoveries by period", "2026-10-01");
+  expect(
+    screen.getByText("No styles were discovered in this period."),
+  ).toBeVisible();
+  choose("Discoveries by period", "2026-11-01");
+  expect(
+    screen.getByRole("region", { name: "Styles discovered in 2026-11" }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("link", { name: "Black Ale" }));
+  expect(screen.getByText(`${start}&history_period=2026-11-01`)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+  await screen.findByRole("region", { name: "Styles discovered in 2026-11" });
+  fireEvent.click(screen.getByRole("link", { name: "Inventory" }));
+  expect(screen.getByRole("link", { name: "Inventory" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+  expect(screen.getByLabelText("Discoveries by period")).toHaveValue(
+    "2026-11-01",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+  expect(screen.getByRole("link", { name: "Inventory" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.click(screen.getByRole("link", { name: "Progress" }));
+  expect(screen.getByLabelText("Inventory availability")).toBeVisible();
+});
+
+test("lazy inventory detail supports retry and pagination, and cancels a closed request", async () => {
+  const fixture = structuredClone(completionFixture);
+  fixture.inventory.unique_beer_count = 26;
+  fixture.inventory.unit_count = 29;
+  fixture.inventory.styles.dry = { unique_beer_count: 26, unit_count: 29 };
+  let request = 0;
+  let nextSignal: AbortSignal | undefined;
+  const fetchMock = vi.fn((url: string, init: RequestInit) => {
+    if (url === "/api/v1/explore/style-completion")
+      return Promise.resolve(json(fixture));
+    const query = new URL(url, "http://localhost").searchParams;
+    expect(query.get("style_key")).toBe("dry");
+    expect(query.get("catalogue_checksum")).toBe(fixture.catalogue.checksum);
+    request++;
+    if (request === 1)
+      return Promise.resolve(new Response(null, { status: 500 }));
+    if (query.get("page") === "2") {
+      nextSignal = init.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    }
+    return Promise.resolve(
+      json({ ...inventoryBeerFixture, total: 26, unit_count: 29 }),
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  show(`${base}?view=inventory`);
+  const dry = await screen.findByRole("button", { name: "Dry Cider" });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(dry);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Retry beer details" }),
+  );
+  expect(await screen.findByText("Cellar → Shelf A · 3")).toBeVisible();
+  expect(screen.getByText("Unallocated · 1")).toBeVisible();
+  const beer = screen.getByRole("link", { name: "Orchard reserve" });
+  expect(beer).toHaveAttribute(
+    "href",
+    expect.stringContaining("&inventory=true"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(nextSignal?.aborted).toBe(false);
+  expect(screen.getByText("Loading beers…")).toBeVisible();
+  fireEvent.click(dry);
+  expect(nextSignal?.aborted).toBe(true);
+});
+
+test("diagnostic URL expansion restores, preserves beer returns, and refreshes stale snapshot totals", async () => {
+  let snapshotCount = 0;
+  const fetchMock = vi.fn((url: string) => {
+    if (url === "/api/v1/explore/style-completion") {
+      snapshotCount++;
+      return Promise.resolve(json(completionFixture));
+    }
+    expect(
+      new URL(url, "http://localhost").searchParams.get("diagnostic"),
+    ).toBe("unmapped:7");
+    if (snapshotCount === 1)
+      return Promise.resolve(
+        json({ ...diagnosticBeerFixture, checkin_count: 3 }),
+      );
+    return Promise.resolve(json(diagnosticBeerFixture));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const target = `${base}?view=inventory&diagnostic=unmapped%3A7`;
+  show(target);
+  const refresh = await screen.findByRole("button", {
+    name: "Refresh style completion",
+  });
+  expect(screen.queryByText("Mystery beer")).not.toBeInTheDocument();
+  fireEvent.click(refresh);
+  const beer = await screen.findByRole("link", { name: "Mystery beer" });
+  expect(
+    screen.getByRole("link", { name: "View affected beers in Beer Explorer" }),
+  ).toHaveAttribute("href", "/explore/beers?diagnostic=unmapped%3A7");
+  fireEvent.click(screen.getByRole("link", { name: "History" }));
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  fireEvent.click(beer);
+  expect(
+    screen.getByText(`${base}?view=history&diagnostic=unmapped%3A7`),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+  expect(
+    await screen.findByRole("link", { name: "Mystery beer" }),
+  ).toBeVisible();
+});

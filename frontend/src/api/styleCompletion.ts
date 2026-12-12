@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 
 type Catalogue = {
   version: string;
@@ -32,6 +32,7 @@ export type CompletionStyle = ObservationCounts & {
 };
 
 export type StyleDiagnostic = ObservationCounts & {
+  diagnostic_id?: string;
   kind: DiagnosticKind;
   observed_style_id: number | null;
   observed_name: string | null;
@@ -49,6 +50,7 @@ export type CompletionResponse =
       };
       styles: CompletionStyle[];
       diagnostics: StyleDiagnostic[];
+      inventory?: InventoryCoverage;
     }
   | { available: false; reason: "catalogue_unavailable" };
 
@@ -64,3 +66,72 @@ export async function fetchCompletionView(signal: AbortSignal) {
 }
 
 export type CompletionView = Awaited<ReturnType<typeof fetchCompletionView>>;
+
+export type InventoryCounts = { unique_beer_count: number; unit_count: number };
+export type InventoryCoverage = InventoryCounts & {
+  status: "known" | "no_authoritative_source";
+  source_id: number | null;
+  represented_styles: number;
+  styles: Record<string, InventoryCounts>;
+};
+
+export function inventoryCountsFor(
+  inventory: InventoryCoverage | undefined,
+  key: string,
+) {
+  return inventory?.status === "known" && Object.hasOwn(inventory.styles, key)
+    ? inventory.styles[key]
+    : undefined;
+}
+
+export type AvailableCompletion = Extract<
+  CompletionView,
+  { state: "available" }
+>;
+
+export type CompletionBeer = {
+  id: number;
+  name: string;
+  brewery: string | null;
+};
+export type DiagnosticBeer = CompletionBeer & {
+  observed_name: string | null;
+  checkin_count: number;
+  first_checked_in_at: string;
+  last_checked_in_at: string;
+};
+export type InventoryBeer = CompletionBeer & {
+  unit_count: number;
+  allocations: { location: { id: number; path: string }; quantity: number }[];
+  unallocated_units: number;
+};
+
+type DetailPage = {
+  page: number;
+  page_size: number;
+  total: number;
+  catalogue_checksum: string;
+};
+export type DiagnosticBeerPage = DetailPage & {
+  observed_name: string | null;
+  checkin_count: number;
+  items: DiagnosticBeer[];
+};
+export type InventoryBeerPage = DetailPage & {
+  source_id: number;
+  unit_count: number;
+  items: InventoryBeer[];
+};
+
+export async function fetchCompletionBeers(
+  kind: "diagnostics" | "inventory",
+  query: string,
+  signal: AbortSignal,
+): Promise<DiagnosticBeerPage | InventoryBeerPage> {
+  const response = await apiFetch(
+    `/api/v1/explore/style-completion/${kind}/beers?${query}`,
+    { signal },
+  );
+  if (!response.ok) throw new ApiError(response.status);
+  return response.json();
+}

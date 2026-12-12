@@ -773,7 +773,7 @@
   font-weight: 650;
   text-underline-offset: 0.2em;
 }
-.explorer-beer-link::after {
+.explorer-beer-row .explorer-beer-link::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -782,7 +782,7 @@
 .explorer-beer-row:focus-within {
   background: var(--color-surface-hover);
 }
-.explorer-beer-link:focus-visible::after {
+.explorer-beer-row .explorer-beer-link:focus-visible::after {
   outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }

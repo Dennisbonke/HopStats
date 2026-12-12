@@ -347,7 +347,8 @@
 .dashboard-page .dashboard-chart {
   width: 100%;
   min-width: 0;
-  height: clamp(13rem, 28vw, 15rem);
+  /* Preserve the minimum plot area at fractional layout coordinates. */
+  height: clamp(calc(13rem + 1px), 28vw, 15rem);
 }
 
 .dashboard-page .dashboard-chart .recharts-cartesian-axis-tick-value {
@@ -578,4 +579,10 @@
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+}
+
+.dashboard-style-progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--color-action-primary);
 }

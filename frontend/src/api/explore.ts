@@ -64,7 +64,12 @@ export type RatingPoint = {
   occurred_at_utc: string;
   rating: number;
 };
-export type BeerDetail = ExploreBeer & {
+export type BeerDetail = Omit<
+  ExploreBeer,
+  "first_checked_in_at" | "last_checked_in_at"
+> & {
+  first_checked_in_at: string | null;
+  last_checked_in_at: string | null;
   brewery: ExploreLocation | null;
   highest_rating: number | null;
   lowest_rating: number | null;

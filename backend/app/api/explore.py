@@ -25,6 +25,10 @@ from ..schemas.explore import (
 )
 from ..schemas.style_completion import (
     CompletionUnavailable,
+    DiagnosticBeerPage,
+    DiagnosticIdentity,
+    InventoryBeerPage,
+    ReferenceStyleKey,
     StyleCompletionDiagnostics,
     StyleCompletionListing,
     StyleCompletionSummary,
@@ -32,7 +36,12 @@ from ..schemas.style_completion import (
 )
 from ..services.breweries import BreweryExplorer
 from ..services.explore import ExploreService
-from ..services.style_completion import completion_snapshot
+from ..services.style_completion import (
+    completion_snapshot,
+    completion_view,
+    diagnostic_beers,
+    inventory_beers,
+)
 from ..services.styles import StyleExplorer
 
 router = APIRouter(prefix="/api/v1/explore", tags=["explore"])
@@ -75,8 +84,9 @@ def beer_detail(
     beer_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
     session: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
+    inventory: bool = False,
 ) -> ExploreBeerDetailResponse:
-    return ExploreService(session).detail(user.id, beer_id)
+    return ExploreService(session).detail(user.id, beer_id, inventory=inventory)
 
 
 @router.get("/beers/{beer_id}/checkins", response_model=ExploreCheckinListResponse)
@@ -147,8 +157,7 @@ def style_detail(
 def style_completion(
     session: Annotated[Session, Depends(get_db)], user: Annotated[User, Depends(get_current_user)]
 ) -> StyleCompletionView | CompletionUnavailable:
-    snapshot = completion_snapshot(session, user.id)
-    return snapshot.view() if snapshot else CompletionUnavailable()
+    return completion_view(session, user.id)
 
 
 @router.get("/style-completion/summary")
@@ -173,3 +182,32 @@ def style_completion_diagnostics(
 ) -> StyleCompletionDiagnostics | CompletionUnavailable:
     snapshot = completion_snapshot(session, user.id)
     return snapshot.diagnostic_listing() if snapshot else CompletionUnavailable()
+
+
+CatalogueChecksum = Annotated[str, Query(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)]
+DetailPageNumber = Annotated[int, Query(ge=1, le=2147483647)]
+DetailPageSize = Annotated[int, Query(ge=1, le=50)]
+
+
+@router.get("/style-completion/diagnostics/beers")
+def style_completion_diagnostic_beers(
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    diagnostic: DiagnosticIdentity,
+    catalogue_checksum: CatalogueChecksum,
+    page: DetailPageNumber = 1,
+    page_size: DetailPageSize = 25,
+) -> DiagnosticBeerPage:
+    return diagnostic_beers(session, user.id, diagnostic, catalogue_checksum, page, page_size)
+
+
+@router.get("/style-completion/inventory/beers")
+def style_completion_inventory_beers(
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    style_key: ReferenceStyleKey,
+    catalogue_checksum: CatalogueChecksum,
+    page: DetailPageNumber = 1,
+    page_size: DetailPageSize = 25,
+) -> InventoryBeerPage:
+    return inventory_beers(session, user.id, style_key, catalogue_checksum, page, page_size)
