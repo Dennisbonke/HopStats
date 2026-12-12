@@ -33,6 +33,24 @@ from .inventory_allocations import (
 from .location_resolution import LocationResolver
 
 
+def authoritative_inventory_source_id(session: Session, user_id: int) -> int | None:
+    return session.scalar(
+        select(InventorySource.id)
+        .where(InventorySource.user_id == user_id, InventorySource.is_authoritative.is_(True))
+        .order_by(InventorySource.created_at.desc(), InventorySource.id.desc())
+        .limit(1)
+    )
+
+
+def confirmed_inventory_items(user_id: int, source_id: int):
+    return (
+        InventoryItem.user_id == user_id,
+        InventoryItem.inventory_source_id == source_id,
+        InventoryItem.quantity > 0,
+        InventoryItem.match_status.in_(("external_id", "exact")),
+    )
+
+
 class InventoryLocationNotFound(ValueError):
     pass
 
@@ -152,7 +170,7 @@ class InventoryService:
         query = query.options(selectinload(InventoryItem.allocations)).order_by(*orderings)
         rows_query = query.offset((page - 1) * page_size).limit(page_size)
         rows = self.session.execute(rows_query).all()
-        locations = self._location_paths(user_id)
+        locations = self.location_paths(user_id)
         items = [self._response(row, locations, include_metadata=False) for row in rows]
         return InventoryListResponse(
             items=items,
@@ -176,7 +194,7 @@ class InventoryService:
         ).first()
         if row is None:
             return None
-        return self._response(row, self._location_paths(user_id), include_metadata=True)
+        return self._response(row, self.location_paths(user_id), include_metadata=True)
 
     def update_allocations(
         self,
@@ -382,7 +400,7 @@ class InventoryService:
             primary = ordered_path.nulls_last()
         return [primary, asc(func.lower(Beer.name)), asc(InventoryItem.id)]
 
-    def _location_paths(self, user_id: int) -> dict[int, LocationPathResponse]:
+    def location_paths(self, user_id: int) -> dict[int, LocationPathResponse]:
         locations = self.session.scalars(select(Location).where(Location.user_id == user_id)).all()
         by_id = {location.id: location for location in locations}
         paths: dict[int, LocationPathResponse] = {}

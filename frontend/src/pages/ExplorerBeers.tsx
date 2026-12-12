@@ -18,6 +18,8 @@ import { Button, FormField } from "../components/ui";
 import BeerArtwork from "../components/BeerArtwork";
 import {
   beerDetailUrl,
+  safeCatalogueReturn,
+  STYLE_COMPLETION_PATH,
   saveExplorerScroll,
   readExplorerScroll,
   explorerEntryKey,
@@ -81,7 +83,10 @@ function BeerCard({ beer }: { beer: ExploreBeer }) {
     <Link
       className="ui-card ui-card--standard explorer-beer-card"
       to={beerDetailUrl(beer.id, location.search)}
-      state={{ explorerEntryKey: explorerEntryKey(location.key) }}
+      state={{
+        ...location.state,
+        explorerEntryKey: explorerEntryKey(location.key),
+      }}
       onClick={() =>
         saveExplorerScroll(explorerEntryKey(location.key), location.search)
       }
@@ -117,6 +122,9 @@ function BeerCard({ beer }: { beer: ExploreBeer }) {
 export default function ExplorerBeers() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
+  const completionReturn = safeCatalogueReturn(
+    location.state?.completionReturn,
+  );
   const navigationType = useNavigationType();
   const restoredEntry = useRef<string | null>(null);
   const querySearch = (searchParams.get("search") ?? "").slice(0, 200);
@@ -259,7 +267,7 @@ export default function ExplorerBeers() {
               nextParams.set("page", String(normalizedPage));
               return nextParams;
             },
-            { replace: true },
+            { replace: true, state: location.state },
           );
           return;
         }
@@ -280,6 +288,7 @@ export default function ExplorerBeers() {
     sort,
     styleFilterError,
     urlStateKey,
+    location.state,
   ]);
 
   const currentData = dataKey === urlStateKey ? data : null;
@@ -319,7 +328,7 @@ export default function ExplorerBeers() {
     if (search.trim()) params.set("search", search.trim());
     if (nextSort !== DEFAULT_SORT) params.set("sort", nextSort);
     if (nextPage > 1) params.set("page", String(nextPage));
-    setSearchParams(params);
+    setSearchParams(params, { state: location.state });
   }
 
   function applyFilters(next: Filters) {
@@ -327,7 +336,8 @@ export default function ExplorerBeers() {
     const params = new URLSearchParams(searchParams);
     writeFilters(params, next);
     params.delete("page");
-    if (params.toString() !== searchParams.toString()) setSearchParams(params);
+    if (params.toString() !== searchParams.toString())
+      setSearchParams(params, { state: location.state });
   }
   function clearFilters() {
     setFilterResetKey((key) => key + 1);
@@ -353,6 +363,13 @@ export default function ExplorerBeers() {
         }),
     })),
   );
+  if (filters.diagnostic) {
+    chips.push({
+      key: "diagnostic",
+      label: "Style diagnostic",
+      remove: () => applyFilters({ ...filters, diagnostic: "" }),
+    });
+  }
   if (filters.reference_style) {
     chips.push({
       key: "reference_style",
@@ -389,7 +406,7 @@ export default function ExplorerBeers() {
             const next = new URLSearchParams(searchParams);
             next.delete("style_id");
             next.delete("page");
-            setSearchParams(next);
+            setSearchParams(next, { state: location.state });
           }}
         >
           Clear style IDs
@@ -403,6 +420,9 @@ export default function ExplorerBeers() {
       className="explorer-catalogue"
       aria-labelledby="explore-beers-title"
     >
+      {completionReturn?.split("?")[0] === STYLE_COMPLETION_PATH && (
+        <Link to={completionReturn}>← Back to style completion</Link>
+      )}
       <div className="section-heading explorer-catalogue-heading">
         <div>
           <h3 id="explore-beers-title">Beers</h3>
@@ -572,7 +592,7 @@ export default function ExplorerBeers() {
                       params.delete("search");
                       params.delete("page");
                       setFilterResetKey((key) => key + 1);
-                      setSearchParams(params);
+                      setSearchParams(params, { state: location.state });
                     }}
                   >
                     Clear search and filters
@@ -643,6 +663,7 @@ export default function ExplorerBeers() {
                                 className="explorer-beer-link"
                                 to={beerDetailUrl(beer.id, location.search)}
                                 state={{
+                                  ...location.state,
                                   explorerEntryKey: explorerEntryKey(
                                     location.key,
                                   ),

@@ -17,7 +17,7 @@ const missing = {
 
 const catalogue = {
   version: "2026-01-15.1",
-  checksum: "fixture-checksum",
+  checksum: "a".repeat(64),
   source_name: "Untappd",
   source_url: "https://example.test/fixture-style-catalogue",
   source_provenance: null,
@@ -37,6 +37,14 @@ export const completionFixture = {
       { family: "Cider", eligible: 1, completed: 0, missing: 1 },
     ],
     diagnostics: { unmapped: { unique_beer_count: 1, checkin_count: 2 } },
+  },
+  inventory: {
+    status: "known",
+    source_id: 8,
+    represented_styles: 1,
+    unique_beer_count: 1,
+    unit_count: 4,
+    styles: { dry: { unique_beer_count: 1, unit_count: 4 } },
   },
   styles: [
     {
@@ -84,6 +92,7 @@ export const completionFixture = {
   diagnostics: [
     {
       kind: "unmapped",
+      diagnostic_id: "unmapped:7",
       observed_style_id: 7,
       observed_name: "Imported Unknown",
       reference_keys: [],
@@ -92,3 +101,44 @@ export const completionFixture = {
     },
   ],
 } satisfies CompletionResponse;
+
+export const inventoryBeerFixture = {
+  catalogue_checksum: catalogue.checksum,
+  page: 1,
+  page_size: 25,
+  source_id: 8,
+  total: 1,
+  unit_count: 4,
+  items: [
+    {
+      id: 41,
+      name: "Orchard reserve",
+      brewery: "Orchard House",
+      unit_count: 4,
+      allocations: [
+        { location: { id: 1, path: "Cellar → Shelf A" }, quantity: 3 },
+      ],
+      unallocated_units: 1,
+    },
+  ],
+};
+
+export const diagnosticBeerFixture = {
+  catalogue_checksum: catalogue.checksum,
+  page: 1,
+  page_size: 25,
+  total: 1,
+  checkin_count: 2,
+  observed_name: "Imported Unknown",
+  items: [
+    {
+      id: 42,
+      name: "Mystery beer",
+      brewery: "Orchard House",
+      observed_name: "Imported Unknown",
+      checkin_count: 2,
+      first_checked_in_at: "2026-10-25T00:30:00Z",
+      last_checked_in_at: "2026-11-06T10:00:00Z",
+    },
+  ],
+};

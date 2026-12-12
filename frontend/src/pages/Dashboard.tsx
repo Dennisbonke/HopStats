@@ -555,6 +555,60 @@ function DashboardPanel({ children }: { children: ReactNode }) {
   );
 }
 
+function StyleCompletionWidget({
+  resource,
+}: {
+  resource: Resource<DashboardData>;
+}) {
+  const summary = resource.data?.style_completion;
+  const completionPath = "/explore/styles/completion";
+  return (
+    <DashboardPanel>
+      <h2>Style completion</h2>
+      <SectionState
+        loading={resource.loading}
+        error={resource.error ? "Style completion could not be loaded." : null}
+        retry={resource.retry}
+        label="style completion"
+      />
+      {resource.data && !summary && (
+        <p>The verified style catalogue is unavailable.</p>
+      )}
+      {summary && (
+        <>
+          <p>
+            <strong>
+              {summary.completed.toLocaleString()} of{" "}
+              {summary.eligible.toLocaleString()} styles completed
+            </strong>
+            {" · "}
+            {summary.percentage.toLocaleString()}%
+          </p>
+          <progress
+            className="dashboard-style-progress"
+            aria-label="Style completion progress"
+            value={summary.completed}
+            max={summary.eligible}
+          />
+          <p>
+            {summary.missing.toLocaleString()} missing ·{" "}
+            {summary.discovered_this_year.toLocaleString()} first discovered
+            this year
+          </p>
+          <p>
+            <Link to={`${completionPath}?view=inventory`}>
+              {summary.inventory_missing_styles === null
+                ? "Inventory availability unknown"
+                : `${summary.inventory_missing_styles.toLocaleString()} missing styles in inventory`}
+            </Link>
+          </p>
+        </>
+      )}
+      <Link to={completionPath}>View style completion</Link>
+    </DashboardPanel>
+  );
+}
+
 export default function Dashboard() {
   const dashboard = useDashboardResource(fetchDashboard);
   const milestones = useDashboardResource(fetchMilestones);
@@ -649,6 +703,8 @@ export default function Dashboard() {
         <MilestoneSection resource={milestones} />
         <InsightsSection resource={insights} />
       </div>
+
+      <StyleCompletionWidget resource={dashboard} />
 
       <Suspense
         fallback={

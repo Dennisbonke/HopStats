@@ -45,7 +45,7 @@ vi.mock("./components/BeerRatingChart", () => ({
     </section>
   ),
 }));
-const detail: BeerDetail = {
+const detail = {
   id: 1,
   name: "Personal stout",
   brewery: {
@@ -71,7 +71,7 @@ const detail: BeerDetail = {
     { id: 2, occurred_at_utc: "2026-02-02T12:30:00Z", rating: 4.5 },
   ],
   untappd_url: "https://untappd.com/beer/4509",
-};
+} satisfies BeerDetail;
 const history: BeerHistory = {
   page: 1,
   page_size: 25,
@@ -603,4 +603,47 @@ test("cross-entity entry offers a fresh Beer catalogue shortcut without redundan
   expect(
     screen.queryByRole("link", { name: "Beer catalogue" }),
   ).not.toBeInTheDocument();
+});
+
+test("opens an inventory-only profile and returns to the expanded completion view", async () => {
+  const returnTo =
+    "/explore/styles/completion?view=inventory&inventory_style=stout";
+  vi.mocked(fetchBeerDetail).mockResolvedValue({
+    ...detail,
+    checkin_count: 0,
+    rated_checkin_count: 0,
+    first_checked_in_at: null,
+    last_checked_in_at: null,
+    personal_average_rating: null,
+    highest_rating: null,
+    lowest_rating: null,
+    rating_history: [],
+  });
+  show(
+    `/explore/beers/1?${new URLSearchParams({ inventory: "true", returnTo })}`,
+  );
+  expect(
+    await screen.findByText("No imported check-ins for this inventory beer."),
+  ).toBeVisible();
+  expect(fetchBeerDetail).toHaveBeenCalledWith("1?inventory=true");
+  expect(fetchBeerHistory).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("link", { name: /Back to style completion/ }),
+  ).toHaveAttribute("href", returnTo);
+});
+
+test("applies and removes the diagnostic Beer Explorer filter while retaining search", async () => {
+  show("/explore/beers?diagnostic=missing_metadata%3Anull&search=stout");
+  const chip = await screen.findByRole("button", {
+    name: "Remove Style diagnostic",
+  });
+  expect(
+    vi.mocked(fetchExploreBeers).mock.lastCall?.[0].get("diagnostic"),
+  ).toBe("missing_metadata:null");
+  fireEvent.click(chip);
+  await waitFor(() => {
+    const filters = vi.mocked(fetchExploreBeers).mock.lastCall?.[0];
+    expect(filters?.get("diagnostic")).toBeNull();
+    expect(filters?.get("search")).toBe("stout");
+  });
 });

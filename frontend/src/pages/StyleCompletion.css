@@ -100,3 +100,75 @@
   min-width: 0;
   flex: 1 1 10rem;
 }
+
+.style-completion-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.style-completion-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  border-bottom: 3px solid transparent;
+}
+
+.style-completion-nav a[aria-current="page"] {
+  border-color: var(--color-action-primary);
+  font-weight: 700;
+}
+
+.style-completion-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.style-completion-metrics dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.style-completion-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.style-completion-chart {
+  min-width: 0;
+}
+
+.style-completion-period select {
+  max-width: 100%;
+}
+
+.style-completion button.style-completion-disclosure {
+  padding: 0.35rem 0;
+  min-height: 2.75rem;
+  color: inherit;
+  background: transparent;
+  border: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.style-completion button.style-completion-disclosure:hover {
+  color: var(--color-action-primary-hover);
+}
+
+.style-completion-detail-list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.style-completion-detail-item > div:nth-child(2) {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--color-border);
+}

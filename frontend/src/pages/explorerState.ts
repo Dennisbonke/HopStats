@@ -29,6 +29,7 @@ export const FILTER_KEYS = [
   "brewery_id",
   "style_id",
   "reference_style",
+  "diagnostic",
   "abv_min",
   "abv_max",
   "rating_min",
@@ -42,6 +43,7 @@ export type Filters = {
   brewery_id: string[];
   style_id: string[];
   reference_style: string;
+  diagnostic: string;
   abv_min: string;
   abv_max: string;
   rating_min: string;
@@ -55,6 +57,7 @@ export const emptyFilters = (): Filters => ({
   brewery_id: [],
   style_id: [],
   reference_style: "",
+  diagnostic: "",
   abv_min: "",
   abv_max: "",
   rating_min: "",
@@ -117,8 +120,8 @@ export function readFilters(params: URLSearchParams): Filters {
   for (const key of FILTER_KEYS) {
     if (key === "style_id") {
       filters.style_id = readStyleIdFilter(params).ids;
-    } else if (key === "reference_style") {
-      filters.reference_style = params.get(key) ?? "";
+    } else if (key === "reference_style" || key === "diagnostic") {
+      filters[key] = params.get(key) ?? "";
     } else if (key === "brewery_id") {
       const ids = [
         ...new Set(
@@ -175,6 +178,7 @@ export function sameFilters(left: Filters, right: Filters): boolean {
     }
     if (
       key === "reference_style" ||
+      key === "diagnostic" ||
       key.includes("tried") ||
       !left[key] ||
       !right[key]
@@ -186,7 +190,7 @@ export function sameFilters(left: Filters, right: Filters): boolean {
 export function activeGroups(f: Filters): number {
   return [
     f.brewery_id.length,
-    f.style_id.length || f.reference_style,
+    f.style_id.length || f.reference_style || f.diagnostic,
     f.abv_min || f.abv_max,
     f.rating_min || f.rating_max,
     f.first_tried_from || f.first_tried_to,

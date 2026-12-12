@@ -20,6 +20,14 @@ export type ImportDeltas = {
 };
 
 export type DashboardData = {
+  style_completion?: {
+    eligible: number;
+    completed: number;
+    missing: number;
+    percentage: number;
+    discovered_this_year: number;
+    inventory_missing_styles: number | null;
+  } | null;
   total_checkins: number;
   unique_beers: number;
   unique_breweries: number;

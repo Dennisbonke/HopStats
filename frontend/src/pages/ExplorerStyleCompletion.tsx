@@ -1,15 +1,30 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   type CompletionStyle,
   type CompletionView,
-  type DiagnosticKind,
+  type AvailableCompletion,
+  type InventoryCoverage,
   fetchCompletionView,
+  inventoryCountsFor,
 } from "../api/styleCompletion";
 import { Button, FormField } from "../components/ui";
-import { checkinDate, detailLink, safeImageUrl } from "../utils/explorer";
-import { MAX_BEER_STYLE_IDS } from "./explorerState";
+import { checkinDate, safeImageUrl } from "../utils/explorer";
+import {
+  CompletionStyleLink,
+  FilterSelect,
+  Progress,
+} from "./StyleCompletionControls";
+import {
+  CompletionDiagnostics,
+  CompletionInventoryView,
+} from "./StyleCompletionBeerDetails";
+import StyleCompletionExport from "./StyleCompletionExport";
+import { inventoryLabel } from "./styleCompletionExport";
+
 import "./StyleCompletion.css";
+
+const StyleCompletionHistory = lazy(() => import("./StyleCompletionHistory"));
 
 const sortLabels = {
   name_asc: "Name A–Z",
@@ -19,14 +34,6 @@ const sortLabels = {
   last_tried_desc: "Most recent check-in",
 };
 const statusLabels = { completed: "Completed", missing: "Missing" };
-const diagnosticLabels: Record<DiagnosticKind, string> = {
-  unmapped: "Unmapped style",
-  conflict: "Conflicting style identity",
-  excluded: "Excluded style",
-  retired: "Retired style",
-  missing_metadata: "Missing style metadata",
-  unclassified: "Unverified eligibility",
-};
 const nameOrder = new Intl.Collator(undefined, { sensitivity: "base" });
 const searchTerm = (text: string) =>
   text.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
@@ -56,57 +63,17 @@ function historyCounts(beers: number, checkins: number) {
   return `${beers.toLocaleString()} ${beers === 1 ? "beer" : "beers"} · ${checkins.toLocaleString()} ${checkins === 1 ? "check-in" : "check-ins"}`;
 }
 
-function Progress({
-  label,
-  completed,
-  eligible,
+function StyleRow({
+  style,
+  inventory,
 }: {
-  label: string;
-  completed: number;
-  eligible: number;
+  style: CompletionStyle;
+  inventory?: InventoryCoverage;
 }) {
-  return (
-    <progress
-      className="style-completion-progress"
-      aria-label={label}
-      aria-valuetext={`${completed} of ${eligible} styles completed`}
-      value={completed}
-      max={eligible}
-    />
-  );
-}
-
-function StyleRow({ style }: { style: CompletionStyle }) {
-  const location = useLocation();
-  const ids = style.observed_style_ids;
-  const useReferenceFilter =
-    ids.length > MAX_BEER_STYLE_IDS ||
-    ids.some((id) => !Number.isSafeInteger(id) || id <= 0);
-  const beerFilters = new URLSearchParams(
-    useReferenceFilter
-      ? { reference_style: style.key }
-      : ids.map((id) => ["style_id", String(id)]),
-  );
   return (
     <li className="style-completion-row">
       <div>
-        {ids.length === 1 && !useReferenceFilter ? (
-          <Link
-            className="explorer-beer-link"
-            {...detailLink("styles", ids[0], location)}
-          >
-            {style.name}
-          </Link>
-        ) : ids.length > 0 ? (
-          <Link
-            className="explorer-beer-link"
-            to={`/explore/beers?${beerFilters}`}
-          >
-            {style.name}
-          </Link>
-        ) : (
-          <strong>{style.name}</strong>
-        )}
+        <CompletionStyleLink style={style} />
         <div className="style-completion-secondary">{style.category}</div>
       </div>
       <div>
@@ -119,48 +86,30 @@ function StyleRow({ style }: { style: CompletionStyle }) {
               {checkinDate(style.last_checked_in_at)}
             </div>
           )}
+          {!style.completed && (
+            <div>{inventoryLabel(style.key, inventory)}</div>
+          )}
         </div>
       </div>
     </li>
   );
 }
 
-function FilterSelect({
-  name,
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  name: string;
-  label: string;
-  value: string;
-  options: [string, string][];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <FormField id={`completion-${name}`} label={label}>
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map(([key, text]) => (
-          <option key={key} value={key}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </FormField>
-  );
-}
-
 function Catalogue({
   data,
+  refresh,
 }: {
-  data: Extract<CompletionView, { state: "available" }>;
+  data: AvailableCompletion;
+  refresh: () => void;
 }) {
-  const { catalogue, summary, styles, diagnostics } = data;
+  const { catalogue, summary, styles, inventory } = data;
   const [params, setParams] = useSearchParams();
   const [expanded, setExpanded] = useState<
     Record<string, { open: boolean; context: string }>
   >({});
+  const rawView = params.get("view");
+  const view =
+    rawView === "history" || rawView === "inventory" ? rawView : "progress";
   const rawSearch = params.get("search") ?? "";
   const [searchDraft, setSearchDraft] = useState({
     origin: rawSearch,
@@ -172,8 +121,17 @@ function Catalogue({
   const search = searchTerm(rawSearch);
   const family = params.get("family") ?? "";
   const category = params.get("category") ?? "";
+  const rawAvailability = params.get("availability");
+  const availability =
+    rawAvailability === "available" || rawAvailability === "unavailable"
+      ? rawAvailability
+      : "";
   const rawStatus = params.get("status") ?? "";
-  const status = Object.hasOwn(statusLabels, rawStatus) ? rawStatus : "";
+  const status = availability
+    ? "missing"
+    : Object.hasOwn(statusLabels, rawStatus)
+      ? rawStatus
+      : "";
   const rawSort = params.get("sort") ?? "";
   const sort = Object.hasOwn(sortLabels, rawSort) ? rawSort : "name_asc";
   const context = JSON.stringify([search, family]);
@@ -181,13 +139,28 @@ function Catalogue({
     () => [...new Set(styles.map((style) => style.category))].sort(),
     [styles],
   );
+  const sorted = useMemo(
+    () =>
+      [...styles].sort(
+        (a, b) =>
+          nameOrder.compare(a.family, b.family) ||
+          styleOrder(a, b, sort) ||
+          nameOrder.compare(a.name, b.name) ||
+          a.key.localeCompare(b.key),
+      ),
+    [styles, sort],
+  );
   const visible = useMemo(() => {
     const groups = new Map<string, CompletionStyle[]>();
-    for (const style of styles) {
+    for (const style of sorted) {
       if (
         (status && style.completed !== (status === "completed")) ||
         (family && style.family !== family) ||
         (category && style.category !== category) ||
+        (availability &&
+          (inventory?.status !== "known" ||
+            Boolean(inventoryCountsFor(inventory, style.key)) !==
+              (availability === "available"))) ||
         (search &&
           ![style.name, ...style.aliases].some((name) =>
             searchTerm(name).includes(search),
@@ -198,16 +171,15 @@ function Catalogue({
       if (group) group.push(style);
       else groups.set(style.family, [style]);
     }
-    for (const group of groups.values()) {
-      group.sort(
-        (a, b) =>
-          styleOrder(a, b, sort) ||
-          nameOrder.compare(a.name, b.name) ||
-          a.key.localeCompare(b.key),
-      );
-    }
     return groups;
-  }, [styles, status, family, category, search, sort]);
+  }, [sorted, status, family, category, search, availability, inventory]);
+
+  function viewParams(value: string) {
+    const next = new URLSearchParams(params);
+    if (value === "progress") next.delete("view");
+    else next.set("view", value);
+    return next;
+  }
 
   function update(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -248,153 +220,201 @@ function Catalogue({
           {catalogue.source_provenance && <> · {catalogue.source_provenance}</>}
         </p>
       </div>
-      <div className="style-completion-filters">
-        <form
-          className="style-completion-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            update("search", searchDraft.value.trim());
-          }}
-        >
-          <FormField id="completion-search" label="Search styles and aliases">
-            <input
-              type="search"
-              value={searchDraft.value}
-              onChange={(event) =>
-                setSearchDraft({ origin: rawSearch, value: event.target.value })
+      <nav className="style-completion-nav" aria-label="Completion views">
+        {(["progress", "history", "inventory"] as const).map((value) => (
+          <Link
+            key={value}
+            aria-current={view === value ? "page" : undefined}
+            to={`?${viewParams(value)}`}
+          >
+            {value[0].toUpperCase() + value.slice(1)}
+          </Link>
+        ))}
+      </nav>
+      {view === "history" && (
+        <Suspense fallback={<p role="status">Loading completion history…</p>}>
+          <StyleCompletionHistory data={data} params={params} update={update} />
+        </Suspense>
+      )}
+      {view === "inventory" && (
+        <CompletionInventoryView
+          data={data}
+          params={params}
+          update={update}
+          refresh={refresh}
+        />
+      )}
+      {view === "progress" && (
+        <>
+          <div className="style-completion-filters">
+            <form
+              className="style-completion-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                update("search", searchDraft.value.trim());
+              }}
+            >
+              <FormField
+                id="completion-search"
+                label="Search styles and aliases"
+              >
+                <input
+                  type="search"
+                  value={searchDraft.value}
+                  onChange={(event) =>
+                    setSearchDraft({
+                      origin: rawSearch,
+                      value: event.target.value,
+                    })
+                  }
+                />
+              </FormField>
+              <Button type="submit" variant="secondary">
+                Search
+              </Button>
+            </form>
+            <FilterSelect
+              name="status"
+              label="Status"
+              value={status}
+              disabled={Boolean(availability)}
+              options={[["", "All statuses"], ...Object.entries(statusLabels)]}
+              onChange={(value) => update("status", value)}
+            />
+            <FilterSelect
+              name="family"
+              label="Family"
+              value={family}
+              options={[
+                ["", "All families"],
+                ...summary.families.map(({ family }): [string, string] => [
+                  family,
+                  family,
+                ]),
+              ]}
+              onChange={(value) => update("family", value)}
+            />
+            <FilterSelect
+              name="category"
+              label="Category"
+              value={category}
+              options={[
+                ["", "All categories"],
+                ...categories.map((category): [string, string] => [
+                  category,
+                  category,
+                ]),
+              ]}
+              onChange={(value) => update("category", value)}
+            />
+            <FilterSelect
+              name="availability"
+              label="Inventory availability"
+              value={availability}
+              options={[
+                ["", "All styles"],
+                ["available", "Available in inventory"],
+                ["unavailable", "Not available in inventory"],
+              ]}
+              onChange={(value) => update("availability", value)}
+            />
+            <FilterSelect
+              name="sort"
+              label="Sort by"
+              value={sort}
+              options={Object.entries(sortLabels)}
+              onChange={(value) =>
+                update("sort", value === "name_asc" ? "" : value)
               }
             />
-          </FormField>
-          <Button type="submit" variant="secondary">
-            Search
-          </Button>
-        </form>
-        <FilterSelect
-          name="status"
-          label="Status"
-          value={status}
-          options={[["", "All statuses"], ...Object.entries(statusLabels)]}
-          onChange={(value) => update("status", value)}
-        />
-        <FilterSelect
-          name="family"
-          label="Family"
-          value={family}
-          options={[
-            ["", "All families"],
-            ...summary.families.map(({ family }): [string, string] => [
-              family,
-              family,
-            ]),
-          ]}
-          onChange={(value) => update("family", value)}
-        />
-        <FilterSelect
-          name="category"
-          label="Category"
-          value={category}
-          options={[
-            ["", "All categories"],
-            ...categories.map((category): [string, string] => [
-              category,
-              category,
-            ]),
-          ]}
-          onChange={(value) => update("category", value)}
-        />
-        <FilterSelect
-          name="sort"
-          label="Sort by"
-          value={sort}
-          options={Object.entries(sortLabels)}
-          onChange={(value) =>
-            update("sort", value === "name_asc" ? "" : value)
-          }
-        />
-      </div>
-      {visible.size === 0 && (
-        <p className="explorer-state" role="status">
-          No styles match these filters.
-        </p>
-      )}
-      <div className="style-completion-families">
-        {summary.families.map((counts, index) => {
-          const styles = visible.get(counts.family);
-          if (!styles) return null;
-          const automatic = Boolean(search) || family === counts.family;
-          const manual = Object.hasOwn(expanded, counts.family)
-            ? expanded[counts.family]
-            : undefined;
-          const open =
-            automatic && manual?.context !== context
-              ? true
-              : (manual?.open ?? false);
-          const id = `completion-family-${index}`;
-          return (
-            <div
-              className="ui-card ui-card--standard style-completion-family"
-              key={counts.family}
-            >
-              <h4>
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-controls={id}
-                  onClick={() =>
-                    setExpanded((previous) => ({
-                      ...previous,
-                      [counts.family]: { open: !open, context },
-                    }))
-                  }
+          </div>
+          {availability && (
+            <p className="style-completion-secondary">
+              Availability filters show missing styles with known inventory
+              counts.
+              {inventory?.status !== "known" &&
+                " Inventory availability is currently unknown."}
+            </p>
+          )}
+          <StyleCompletionExport
+            all={sorted}
+            filtered={[...visible.values()].flat()}
+            version={catalogue.version}
+            inventory={inventory}
+          />
+          {visible.size === 0 && (
+            <p className="explorer-state" role="status">
+              No styles match these filters.
+            </p>
+          )}
+          <div className="style-completion-families">
+            {summary.families.map((counts, index) => {
+              const styles = visible.get(counts.family);
+              if (!styles) return null;
+              const automatic = Boolean(search) || family === counts.family;
+              const manual = Object.hasOwn(expanded, counts.family)
+                ? expanded[counts.family]
+                : undefined;
+              const open =
+                automatic && manual?.context !== context
+                  ? true
+                  : (manual?.open ?? false);
+              const id = `completion-family-${index}`;
+              return (
+                <div
+                  className="ui-card ui-card--standard style-completion-family"
+                  key={counts.family}
                 >
-                  <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-                  <span>{counts.family}</span>
-                  <span className="style-completion-secondary">
-                    {counts.completed} of {counts.eligible} completed
-                  </span>
-                </button>
-              </h4>
-              <Progress
-                label={`${counts.family} completion`}
-                completed={counts.completed}
-                eligible={counts.eligible}
-              />
-              <ul id={id} aria-label={`${counts.family} styles`} hidden={!open}>
-                {open &&
-                  styles.map((style) => (
-                    <StyleRow key={style.key} style={style} />
-                  ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-      <details className="ui-card ui-card--standard style-completion-diagnostics">
-        <summary>Style diagnostics ({diagnostics.length})</summary>
-        {diagnostics.length ? (
-          <ul>
-            {diagnostics.map((item) => (
-              <li
-                className="style-completion-row"
-                key={`${item.kind}-${item.observed_style_id}`}
-              >
-                <div>
-                  <strong>{diagnosticLabels[item.kind]}</strong>
-                  {item.observed_name && <> · {item.observed_name}</>}
-                  {item.kind === "conflict" && (
-                    <div>Matches {item.reference_keys.join(", ")}</div>
-                  )}
+                  <h4>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={id}
+                      onClick={() =>
+                        setExpanded((previous) => ({
+                          ...previous,
+                          [counts.family]: { open: !open, context },
+                        }))
+                      }
+                    >
+                      <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+                      <span>{counts.family}</span>
+                      <span className="style-completion-secondary">
+                        {counts.completed} of {counts.eligible} completed
+                      </span>
+                    </button>
+                  </h4>
+                  <Progress
+                    label={`${counts.family} completion`}
+                    completed={counts.completed}
+                    eligible={counts.eligible}
+                  />
+                  <ul
+                    id={id}
+                    aria-label={`${counts.family} styles`}
+                    hidden={!open}
+                  >
+                    {open &&
+                      styles.map((style) => (
+                        <StyleRow
+                          key={style.key}
+                          style={style}
+                          inventory={inventory}
+                        />
+                      ))}
+                  </ul>
                 </div>
-                <span>
-                  {historyCounts(item.unique_beer_count, item.checkin_count)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>No style discrepancies in your check-ins.</p>
-        )}
-      </details>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <CompletionDiagnostics
+        data={data}
+        params={params}
+        update={update}
+        refresh={refresh}
+      />
     </>
   );
 }
@@ -417,6 +437,11 @@ export default function ExplorerStyleCompletion() {
     return () => controller.abort();
   }, [attempt]);
 
+  function refresh() {
+    setData(null);
+    setAttempt((previous) => previous + 1);
+  }
+
   return (
     <section
       className="style-completion"
@@ -433,19 +458,14 @@ export default function ExplorerStyleCompletion() {
       {data?.state === "error" && (
         <div className="explorer-state error-state" role="alert">
           <p>Style completion could not be loaded.</p>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setData(null);
-              setAttempt((previous) => previous + 1);
-            }}
-          >
+          <Button type="button" variant="secondary" onClick={refresh}>
             Try again
           </Button>
         </div>
       )}
-      {data?.state === "available" && <Catalogue data={data} />}
+      {data?.state === "available" && (
+        <Catalogue data={data} refresh={refresh} />
+      )}
     </section>
   );
 }

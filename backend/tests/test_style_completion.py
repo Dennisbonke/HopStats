@@ -16,8 +16,10 @@ from backend.app.models import (
     Beer,
     BeerStyle,
     Checkin,
+    InventoryAllocation,
     InventoryItem,
     InventorySource,
+    Location,
     ReferenceStyle,
     ReferenceStyleRevision,
     StyleCatalogueVersion,
@@ -28,6 +30,7 @@ from backend.app.services import style_catalogue
 from backend.app.services.import_service import ImportService
 from backend.app.services.reference_styles import ReferenceStyleResolver, StyleResolution
 from backend.app.services.style_catalogue import install_catalogue, read_catalogue
+from backend.app.services.style_completion import dashboard_completion
 from backend.tests.test_checkin_import_service import checkin_csv, row
 from backend.tests.test_explore_api import _beer, _checkin, _user_id
 
@@ -446,6 +449,11 @@ def test_completion_snapshot_stays_consistent_when_checkin_commits_during_read(c
     assert install(*catalogue) == "installed"
     local = _user_id()
     beer = _beer("Checked in concurrently", style="Café Ale")
+    stored = _beer("Stored concurrently", style="Stout")
+    with db.SessionLocal.begin() as session:
+        source = _inventory_source(session, local, "test stash")
+        item = _inventory_item(session, source, stored, "inventory", 2)
+        item_id = item.id
     aggregate_calls = 0
 
     def insert_before_aggregation(_conn, _cursor, statement, _params, _context, _executemany):
@@ -457,6 +465,8 @@ def test_completion_snapshot_stays_consistent_when_checkin_commits_during_read(c
             # Commit through another connection after the catalogue read has
             # established the reader's SQLite snapshot, before reading check-ins.
             _checkin(local, beer, "concurrent", 0)
+            with db.SessionLocal.begin() as session:
+                session.get(InventoryItem, item_id).quantity = 9
 
     event.listen(db.engine, "before_cursor_execute", insert_before_aggregation)
     try:
@@ -471,6 +481,8 @@ def test_completion_snapshot_stays_consistent_when_checkin_commits_during_read(c
     assert all(not row["completed"] for row in earlier["styles"])
     assert not earlier["diagnostics"]
     later = response(client, "")
+    assert earlier["inventory"]["styles"]["stout"]["unit_count"] == 2
+    assert later["inventory"]["styles"]["stout"]["unit_count"] == 9
     assert later["catalogue"] == earlier["catalogue"]
     assert later["summary"]["completed"] == 1
     assert later["summary"]["families"][0]["completed"] == 1
@@ -546,3 +558,263 @@ def test_reference_style_filter_includes_every_observed_match_beyond_the_limit(c
     assert narrowed.json()["total"] == 1
     assert client.get(url, params={"reference_style": "wine"}).status_code == 404
     assert client.get(url, params={"reference_style": "any unknown key"}).status_code == 422
+
+
+def _inventory_source(session, user_id, name, *, authoritative=True, year=2026):
+    source = InventorySource(
+        user_id=user_id,
+        source_system="test",
+        name=name,
+        is_authoritative=authoritative,
+        created_at=datetime(year, 1, 1, tzinfo=UTC),
+    )
+    session.add(source)
+    session.flush()
+    return source
+
+
+def _inventory_item(session, source, beer, key, quantity, match="exact"):
+    item = InventoryItem(
+        user_id=source.user_id,
+        inventory_source_id=source.id,
+        beer_id=beer,
+        source_item_id=key,
+        quantity=quantity,
+        match_status=match,
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
+def test_dashboard_completion_amsterdam_year_and_catalogue_states(client, catalogue):
+    route = "/api/v1/dashboard"
+    assert client.get(route).json()["style_completion"] is None
+    assert install(*catalogue) == "installed"
+    assert client.get(route).json()["style_completion"] == {
+        "eligible": 4,
+        "completed": 0,
+        "missing": 4,
+        "percentage": 0,
+        "discovered_this_year": 0,
+        "inventory_missing_styles": None,
+    }
+    user_id = _user_id()
+    entries = [
+        (_beer("Before midnight", style="Café Ale"), datetime(2025, 12, 31, 22, 59, tzinfo=UTC)),
+        (_beer("From midnight", style="Stout"), datetime(2025, 12, 31, 23, tzinfo=UTC)),
+        (_beer("Through year end", style="Dry Cider"), datetime(2026, 12, 31, 22, 59, tzinfo=UTC)),
+        (_beer("Next year", style="Dry Mead"), datetime(2026, 12, 31, 23, tzinfo=UTC)),
+        (_beer("Alias rediscovery", style="Historic Ale"), datetime(2026, 2, 1, tzinfo=UTC)),
+    ]
+    with db.SessionLocal.begin() as session:
+        _inventory_source(session, user_id, "empty")
+        session.add_all(
+            Checkin(
+                user_id=user_id,
+                source_system="test",
+                external_id=f"new-year-{beer}",
+                beer_id=beer,
+                occurred_at_utc=timestamp,
+            )
+            for beer, timestamp in entries
+        )
+    with db.SessionLocal() as session:
+        # Amsterdam is already in 2026 while the UTC calendar is still in 2025.
+        metric = dashboard_completion(session, user_id, now=datetime(2025, 12, 31, 23, tzinfo=UTC))
+        assert metric.discovered_this_year == 2
+        assert metric.inventory_missing_styles == 0
+        assert (metric.completed, metric.missing, metric.percentage) == (4, 0, 100)
+
+
+def test_confirmed_inventory_counts_details_and_profile_are_account_scoped(client, catalogue):
+    assert install(*catalogue) == "installed"
+    local = _user_id()
+    stored = _beer("Aged Café", style="Historic Ale", brewery="Brew House")
+    second = _beer("Barrel Ale", style="Café Ale")
+    other_only = _beer("Private ale")
+    ignored = _beer("Other excluded", style="Dry Mead")
+    completed = _beer("Tried before", style="Stout")
+    _checkin(local, completed, "stout", 1)
+    with db.SessionLocal.begin() as session:
+        other = User(username="other")
+        session.add(other)
+        session.flush()
+        session.get(Beer, other_only).style_id = session.get(Beer, second).style_id
+        older = _inventory_source(session, local, "older")
+        active = _inventory_source(session, local, "active")
+        later_edited = _inventory_source(session, local, "newer id older date", year=2025)
+        newer = _inventory_source(
+            session, local, "non-authoritative", authoritative=False, year=2027
+        )
+        private = _inventory_source(session, other.id, "private", year=2027)
+        _inventory_item(session, older, ignored, "old", 20)
+        _inventory_item(session, newer, ignored, "non-authoritative", 30)
+        _inventory_item(session, later_edited, ignored, "older-date", 25)
+        _inventory_item(session, private, other_only, "private", 40)
+        _inventory_item(session, active, ignored, "zero", 0)
+        _inventory_item(session, active, ignored, "ambiguous", 30, "ambiguous")
+        _inventory_item(session, active, ignored, "unmatched", 30, "unmatched")
+        _inventory_item(session, active, completed, "completed", 15)
+        first = _inventory_item(session, active, stored, "row-one", 5)
+        duplicate = _inventory_item(session, active, stored, "row-two", 4, "external_id")
+        _inventory_item(session, active, second, "row-three", 3)
+        cellar = Location(user_id=local, name="Cellar")
+        session.add(cellar)
+        session.flush()
+        shelf = Location(user_id=local, name="Shelf A", parent_id=cellar.id)
+        session.add(shelf)
+        session.flush()
+        session.add_all(
+            [
+                InventoryAllocation(
+                    user_id=local, inventory_item_id=first.id, location_id=cellar.id, quantity=1
+                ),
+                InventoryAllocation(
+                    user_id=local, inventory_item_id=first.id, location_id=shelf.id, quantity=3
+                ),
+                InventoryAllocation(
+                    user_id=local, inventory_item_id=duplicate.id, location_id=shelf.id, quantity=2
+                ),
+            ]
+        )
+        source_id = active.id
+
+    snapshot = response(client, "")
+    assert snapshot["summary"]["completed"] == 1
+    assert snapshot["inventory"] == {
+        "status": "known",
+        "source_id": source_id,
+        "represented_styles": 1,
+        "unique_beer_count": 2,
+        "unit_count": 12,
+        "styles": {"ale": {"unique_beer_count": 2, "unit_count": 12}},
+    }
+    assert (
+        client.get("/api/v1/dashboard").json()["style_completion"]["inventory_missing_styles"] == 1
+    )
+
+    route = f"{PREFIX}/inventory/beers"
+    params = {
+        "style_key": "ale",
+        "catalogue_checksum": snapshot["catalogue"]["checksum"],
+        "page_size": 1,
+    }
+    page = client.get(route, params=params)
+    assert page.status_code == 200, page.text
+    result = page.json()
+    assert (result["total"], result["unit_count"], result["source_id"]) == (2, 12, source_id)
+    (first,) = result["items"]
+    assert (first["id"], first["brewery"], first["unit_count"], first["unallocated_units"]) == (
+        stored,
+        "Brew House",
+        9,
+        3,
+    )
+    assert [(row["location"]["path"], row["quantity"]) for row in first["allocations"]] == [
+        ("Cellar", 1),
+        ("Cellar → Shelf A", 5),
+    ]
+    assert client.get(route, params=params | {"page": 2}).json()["items"][0]["id"] == second
+    assert client.get(route, params=params | {"style_key": "stout"}).status_code == 409
+    assert client.get(route, params=params | {"catalogue_checksum": "0" * 64}).status_code == 409
+    assert client.get(route, params=params | {"page_size": 51}).status_code == 422
+
+    profile = f"/api/v1/explore/beers/{stored}"
+    assert client.get(profile).status_code == 404
+    accessible = client.get(profile, params={"inventory": "true"})
+    assert accessible.status_code == 200, accessible.text
+    assert accessible.json()["checkin_count"] == 0
+    assert accessible.json()["first_checked_in_at"] is None
+    assert client.get(f"/api/v1/explore/beers/{other_only}?inventory=true").status_code == 404
+    assert client.get(f"/api/v1/explore/beers/{ignored}?inventory=true").status_code == 404
+    path, payload = catalogue
+    assert install(path, payload | {"catalogue_version": "2026-01-15.3"}) == "installed"
+    assert client.get(route, params=params).status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"),
+    [
+        ("unmapped", "Other"),
+        ("excluded", "Table Wine"),
+        ("retired", "Retired Brew"),
+        ("unclassified", "Unverified Brew"),
+        ("missing_metadata", None),
+        ("missing_metadata", "   "),
+        ("conflict", "Conflicting name"),
+    ],
+)
+def test_diagnostic_beer_details_and_explorer_filter(client, catalogue, monkeypatch, kind, name):
+    assert install(*catalogue) == "installed"
+    if kind == "conflict":
+        original = ReferenceStyleResolver.resolve
+
+        def resolve(self, observed_name, external_id=None):
+            # Valid installed catalogues prevent ambiguous names. Inject the resolver's
+            # conflict outcome to exercise the shared classification and drilldown.
+            if observed_name == name:
+                return StyleResolution("conflict", conflicting_keys=("ale", "stout"))
+            return original(self, observed_name, external_id)
+
+        monkeypatch.setattr(ReferenceStyleResolver, "resolve", resolve)
+    local = _user_id()
+    first = _beer("Same name", style=name, brewery="Brewery")
+    second = _beer("Same name")
+    private = _beer("Private beer")
+    with db.SessionLocal.begin() as session:
+        other = User(username="other")
+        session.add(other)
+        session.flush()
+        other_id = other.id
+        style_id = session.get(Beer, first).style_id
+        for beer in (second, private):
+            session.get(Beer, beer).style_id = style_id
+    _checkin(local, first, "first", 1)
+    _checkin(local, first, "last", 3)
+    _checkin(local, second, "second", 2)
+    _checkin(other_id, private, "private", 1)
+    _checkin(local, _beer("Completed beer", style="Stout"), "completed", 4)
+
+    snapshot = response(client, "")
+    (observation,) = snapshot["diagnostics"]
+    assert (observation["kind"], observation["observed_style_id"]) == (kind, style_id)
+    identity = f"{kind}:{style_id if style_id is not None else 'null'}"
+    assert observation["diagnostic_id"] == identity
+    route = f"{PREFIX}/diagnostics/beers"
+    params = {
+        "diagnostic": identity,
+        "catalogue_checksum": snapshot["catalogue"]["checksum"],
+        "page_size": 1,
+    }
+    result = client.get(route, params=params)
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert (data["total"], data["checkin_count"]) == (2, 3)
+    assert data["items"] == [
+        {
+            "id": first,
+            "name": "Same name",
+            "brewery": "Brewery",
+            "observed_name": None if kind == "missing_metadata" else name,
+            "checkin_count": 2,
+            "first_checked_in_at": "2026-01-02T00:00:00Z",
+            "last_checked_in_at": "2026-01-04T00:00:00Z",
+        }
+    ]
+    assert client.get(route, params=params | {"page": 2}).json()["items"][0]["id"] == second
+    assert client.get(route, params=params | {"catalogue_checksum": "0" * 64}).status_code == 409
+    assert client.get(route, params=params | {"diagnostic": "unmapped:42"}).status_code == 409
+    explorer = "/api/v1/explore/beers"
+    assert client.get(explorer, params={"diagnostic": "broken"}).status_code == 422
+    assert (
+        client.get(explorer, params={"diagnostic": "unmapped:9999999999999999999"}).status_code
+        == 422
+    )
+    assert client.get(explorer, params={"diagnostic": "unmapped:42"}).status_code == 404
+    beers = client.get(explorer, params={"diagnostic": identity, "search": "Same name"}).json()
+    assert {row["id"] for row in beers["items"]} == {first, second}
+    assert (
+        client.get(explorer, params={"diagnostic": identity, "style_id": [999]}).json()["total"]
+        == 0
+    )

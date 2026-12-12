@@ -4,13 +4,16 @@ from decimal import Decimal
 from sqlalchemy import case, distinct, func, select
 from sqlalchemy.orm import Session
 
-from ..models import Beer, Brewery, Checkin, ImportRun, InventoryItem, InventorySource
+from ..db import begin_sqlite_transaction
+from ..models import Beer, Brewery, Checkin, ImportRun, InventoryItem
 from ..schemas.dashboard import (
     DashboardFreshnessResponse,
     DashboardResponse,
     ImportDeltasResponse,
     MatchCoverageResponse,
 )
+from .inventory import authoritative_inventory_source_id
+from .style_completion import dashboard_completion
 
 
 class DashboardService:
@@ -20,6 +23,7 @@ class DashboardService:
         self.session = session
 
     def get_dashboard(self, user_id: int) -> DashboardResponse:
+        begin_sqlite_transaction(self.session)
         checkins = self._checkin_metrics(user_id)
         inventory = self._inventory_metrics(user_id)
         freshness = self._freshness(user_id)
@@ -36,6 +40,7 @@ class DashboardService:
             match_coverage=MatchCoverageResponse(**inventory["coverage"]),
             freshness=DashboardFreshnessResponse(**freshness),
             import_deltas=self._import_deltas(user_id),
+            style_completion=dashboard_completion(self.session, user_id),
         )
 
     def get_checkin_totals(self, user_id: int) -> dict[str, int]:
@@ -105,15 +110,7 @@ class DashboardService:
         }
 
     def _inventory_metrics(self, user_id: int) -> dict:
-        source_id = self.session.scalar(
-            select(InventorySource.id)
-            .where(
-                InventorySource.user_id == user_id,
-                InventorySource.is_authoritative.is_(True),
-            )
-            .order_by(InventorySource.created_at.desc(), InventorySource.id.desc())
-            .limit(1)
-        )
+        source_id = authoritative_inventory_source_id(self.session, user_id)
         coverage = {"external_id": 0, "exact": 0, "ambiguous": 0, "unmatched": 0}
         if source_id is None:
             return {"units": 0, "unique_beers": 0, "not_confirmed": 0, "coverage": coverage}

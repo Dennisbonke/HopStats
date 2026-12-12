@@ -1,4 +1,4 @@
-import { isExplorerDetail } from "../utils/explorer";
+import { isExplorerDetail, STYLE_COMPLETION_PATH } from "../utils/explorer";
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -190,10 +190,20 @@ export default function ExplorerBeerDetail() {
   const page = positivePage(params.get("page"), 1, 2147483647);
   const pageSize = positivePage(params.get("page_size"), 25, 100);
   const sort = params.get("sort") === "oldest" ? "oldest" : "newest";
-  const profile = useBeerResource(beerId, fetchBeerDetail, validId);
+  const inventory = params.get("inventory") === "true";
+  const profile = useBeerResource(
+    inventory ? `${beerId}?inventory=true` : beerId,
+    fetchBeerDetail,
+    validId,
+  );
   const historyKey = `${beerId}?${new URLSearchParams({ page: String(page), page_size: String(pageSize), sort })}`;
-  const history = useBeerResource(historyKey, loadHistory, validId, beerId);
   const beer = profile.data;
+  const history = useBeerResource(
+    historyKey,
+    loadHistory,
+    validId && (!inventory || Boolean(beer?.checkin_count)),
+    beerId,
+  );
   const items = history.data ?? history.previousData;
   const historyPending = !history.data && !history.error;
   const historyObscured = !history.data;
@@ -253,11 +263,13 @@ export default function ExplorerBeerDetail() {
           to={returnTo}
           state={detailBackState(location.state)}
         >
-          {returnTo.startsWith("/explore/styles/")
-            ? "← Back to style"
-            : returnTo.startsWith("/explore/breweries/")
-              ? "← Back to brewery"
-              : "← Back to Beer Explorer"}
+          {returnTo.split("?")[0] === STYLE_COMPLETION_PATH
+            ? "← Back to style completion"
+            : returnTo.startsWith("/explore/styles/")
+              ? "← Back to style"
+              : returnTo.startsWith("/explore/breweries/")
+                ? "← Back to brewery"
+                : "← Back to Beer Explorer"}
         </Link>
         {isExplorerDetail(returnTo) && (
           <Link className="beer-detail-catalogue" to="/explore/beers">
@@ -279,18 +291,28 @@ export default function ExplorerBeerDetail() {
               <h1>{beer.name}</h1>
               <p>
                 {beer.brewery ? (
-                  <Link {...detailLink("breweries", beer.brewery.id, location)}>
-                    {beer.brewery.name}
-                  </Link>
+                  beer.checkin_count ? (
+                    <Link
+                      {...detailLink("breweries", beer.brewery.id, location)}
+                    >
+                      {beer.brewery.name}
+                    </Link>
+                  ) : (
+                    beer.brewery.name
+                  )
                 ) : (
                   "Brewery unavailable"
                 )}
               </p>
               <p>
                 {beer.style ? (
-                  <Link {...detailLink("styles", beer.style.id, location)}>
-                    {beer.style.name}
-                  </Link>
+                  beer.checkin_count ? (
+                    <Link {...detailLink("styles", beer.style.id, location)}>
+                      {beer.style.name}
+                    </Link>
+                  ) : (
+                    beer.style.name
+                  )
                 ) : (
                   "Style unavailable"
                 )}
@@ -330,8 +352,18 @@ export default function ExplorerBeerDetail() {
                 ],
                 ["Highest rating", personalRating(beer.highest_rating)],
                 ["Lowest rating", personalRating(beer.lowest_rating)],
-                ["First tried", checkinDate(beer.first_checked_in_at)],
-                ["Last tried", checkinDate(beer.last_checked_in_at)],
+                [
+                  "First tried",
+                  beer.first_checked_in_at
+                    ? checkinDate(beer.first_checked_in_at)
+                    : "—",
+                ],
+                [
+                  "Last tried",
+                  beer.last_checked_in_at
+                    ? checkinDate(beer.last_checked_in_at)
+                    : "—",
+                ],
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
@@ -343,107 +375,115 @@ export default function ExplorerBeerDetail() {
               ))}
             </dl>
           </section>
-          <div className="beer-detail-columns">
-            <BeerRatingChart points={beer.rating_history} />
-            <section
-              className="beer-history"
-              aria-labelledby="beer-history-title"
-            >
-              <div className="beer-history-heading">
-                <h2 id="beer-history-title" ref={historyHeading} tabIndex={-1}>
-                  Check-in history
-                </h2>
-                <label>
-                  History order
-                  <select
-                    value={sort}
-                    disabled={historyPending}
-                    onChange={(event) => updateHistory(1, event.target.value)}
+          {beer.checkin_count === 0 ? (
+            <p>No imported check-ins for this inventory beer.</p>
+          ) : (
+            <div className="beer-detail-columns">
+              <BeerRatingChart points={beer.rating_history} />
+              <section
+                className="beer-history"
+                aria-labelledby="beer-history-title"
+              >
+                <div className="beer-history-heading">
+                  <h2
+                    id="beer-history-title"
+                    ref={historyHeading}
+                    tabIndex={-1}
                   >
-                    <option value="newest">Newest first</option>
-                    <option value="oldest">Oldest first</option>
-                  </select>
-                </label>
-              </div>
-              <p>
-                Imported from Untappd. Make changes to your check-ins in
-                Untappd.
-              </p>
-              {!items ? (
-                history.error ? (
-                  <ResourceError
-                    error={history.error}
-                    retry={history.retry}
-                    history
-                  />
-                ) : (
-                  <p role="status">Loading check-in history…</p>
-                )
-              ) : (
-                <div>
-                  <p className="beer-history-status" role="status">
-                    {historyPending
-                      ? `Loading history page ${page}…`
-                      : history.error
-                        ? `Requested history unavailable. Page ${page} has not loaded.`
-                        : ""}
-                  </p>
-                  {Boolean(history.error) && (
+                    Check-in history
+                  </h2>
+                  <label>
+                    History order
+                    <select
+                      value={sort}
+                      disabled={historyPending}
+                      onChange={(event) => updateHistory(1, event.target.value)}
+                    >
+                      <option value="newest">Newest first</option>
+                      <option value="oldest">Oldest first</option>
+                    </select>
+                  </label>
+                </div>
+                <p>
+                  Imported from Untappd. Make changes to your check-ins in
+                  Untappd.
+                </p>
+                {!items ? (
+                  history.error ? (
                     <ResourceError
                       error={history.error}
                       retry={history.retry}
                       history
                     />
-                  )}
-                  <ol
-                    className="beer-checkin-list"
-                    aria-busy={historyPending}
-                    aria-label="Imported check-ins"
-                    aria-hidden={historyObscured || undefined}
-                    inert={historyObscured}
-                    style={{
-                      visibility: historyObscured ? "hidden" : undefined,
-                    }}
-                  >
-                    {items.items.map((item) => (
-                      <HistoryEntry key={item.id} item={item} />
-                    ))}
-                  </ol>
-                  <nav
-                    className="pagination explorer-pagination"
-                    aria-label="Check-in history pagination"
-                  >
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={historyPending || page <= 1}
-                      onClick={() => updateHistory(page - 1)}
+                  ) : (
+                    <p role="status">Loading check-in history…</p>
+                  )
+                ) : (
+                  <div>
+                    <p className="beer-history-status" role="status">
+                      {historyPending
+                        ? `Loading history page ${page}…`
+                        : history.error
+                          ? `Requested history unavailable. Page ${page} has not loaded.`
+                          : ""}
+                    </p>
+                    {Boolean(history.error) && (
+                      <ResourceError
+                        error={history.error}
+                        retry={history.retry}
+                        history
+                      />
+                    )}
+                    <ol
+                      className="beer-checkin-list"
+                      aria-busy={historyPending}
+                      aria-label="Imported check-ins"
+                      aria-hidden={historyObscured || undefined}
+                      inert={historyObscured}
+                      style={{
+                        visibility: historyObscured ? "hidden" : undefined,
+                      }}
                     >
-                      Previous
-                    </Button>
-                    <span>
-                      {historyPending ? (
-                        `Loading page ${page}…`
-                      ) : (
-                        <>
-                          Page {history.data?.page ?? page} of{" "}
-                          {items.total_pages} · {items.total} check-ins
-                        </>
-                      )}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={historyPending || page >= items.total_pages}
-                      onClick={() => updateHistory(page + 1)}
+                      {items.items.map((item) => (
+                        <HistoryEntry key={item.id} item={item} />
+                      ))}
+                    </ol>
+                    <nav
+                      className="pagination explorer-pagination"
+                      aria-label="Check-in history pagination"
                     >
-                      Next
-                    </Button>
-                  </nav>
-                </div>
-              )}
-            </section>
-          </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={historyPending || page <= 1}
+                        onClick={() => updateHistory(page - 1)}
+                      >
+                        Previous
+                      </Button>
+                      <span>
+                        {historyPending ? (
+                          `Loading page ${page}…`
+                        ) : (
+                          <>
+                            Page {history.data?.page ?? page} of{" "}
+                            {items.total_pages} · {items.total} check-ins
+                          </>
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={historyPending || page >= items.total_pages}
+                        onClick={() => updateHistory(page + 1)}
+                      >
+                        Next
+                      </Button>
+                    </nav>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
         </>
       )}
     </section>
