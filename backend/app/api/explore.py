@@ -1,11 +1,18 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.orm import Session
 
 from ..api.auth import get_current_user
 from ..db import get_db
 from ..models import User
+from ..schemas.checkin_explorer import (
+    CheckinExplorerQuery,
+    CheckinTextOptions,
+    PopulationBeers,
+    PopulationCheckins,
+    TextOption,
+)
 from ..schemas.explore import (
     ExploreBeerDetailResponse,
     ExploreBeerListResponse,
@@ -35,6 +42,7 @@ from ..schemas.style_completion import (
     StyleCompletionView,
 )
 from ..services.breweries import BreweryExplorer
+from ..services.checkin_explorer import CheckinExplorer
 from ..services.explore import ExploreService
 from ..services.style_completion import (
     completion_snapshot,
@@ -56,9 +64,34 @@ def explore_beers(
     return ExploreService(session).beers(user.id, **filters.model_dump())
 
 
+@router.get("/checkins")
+def explore_checkins(
+    request: Request,
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    query: Annotated[CheckinExplorerQuery, Query()],
+) -> PopulationCheckins | PopulationBeers:
+    params = request.query_params
+    if len(request.scope["query_string"]) > 8000 or len(params.multi_items()) != len(params):
+        raise HTTPException(status_code=422, detail="Check-in filters must be bounded and unique")
+    return CheckinExplorer(session).results(user.id, query)
+
+
+@router.get("/checkin-options/{dimension}")
+def checkin_options(
+    dimension: TextOption,
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    search: Annotated[str, Query(max_length=200)] = "",
+    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> CheckinTextOptions:
+    return CheckinExplorer(session).options(user.id, dimension, search, offset, limit)
+
+
 @router.get("/filter-options/{category}", response_model=ExploreOptionsResponse)
 def filter_options(
-    category: Literal["breweries", "styles"],
+    category: Literal["beers", "breweries", "styles"],
     session: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     search: Annotated[str, Query(max_length=200)] = "",

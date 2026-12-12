@@ -1,5 +1,5 @@
 import re
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from math import ceil
 from zoneinfo import ZoneInfo
@@ -23,6 +23,8 @@ from ..schemas.explore import (
     ExploreOptionsResponse,
     ExploreRatingPoint,
 )
+from .checkin_population import literal_search as _literal_search
+from .checkin_population import utc_boundary
 from .inventory import authoritative_inventory_source_id, confirmed_inventory_items
 from .reference_styles import eligible_reference_style_names
 from .style_completion import diagnostic_scope
@@ -305,16 +307,16 @@ class ExploreService:
         )
 
     def options(self, user_id, category, *, search="", selected_ids=None, offset=0, limit=25):
-        entity = Brewery if category == "breweries" else BeerStyle
-        foreign_key = Beer.brewery_id if category == "breweries" else Beer.style_id
+        entity, foreign_key = {
+            "beers": (Beer, Beer.id),
+            "breweries": (Brewery, Beer.brewery_id),
+            "styles": (BeerStyle, Beer.style_id),
+        }[category]
         # Resolve user membership once, using the user-prefixed unique index.
         user_beers = select(Checkin.beer_id).where(Checkin.user_id == user_id).distinct()
-        query = (
-            select(entity.id, entity.name)
-            .join(Beer, foreign_key == entity.id)
-            .where(Beer.id.in_(user_beers))
-            .distinct()
-        )
+        query = select(entity.id, entity.name).where(Beer.id.in_(user_beers)).distinct()
+        if entity is not Beer:
+            query = query.join(Beer, foreign_key == entity.id)
         if selected_ids is not None:
             query = query.where(entity.id.in_(selected_ids))
         elif search.strip():
@@ -336,11 +338,7 @@ class ExploreService:
 
 
 def _utc_boundary(day: date) -> datetime:
-    return (
-        datetime.combine(day, time.min, tzinfo=ZoneInfo("Europe/Amsterdam"))
-        .astimezone(UTC)
-        .replace(tzinfo=None)
-    )
+    return utc_boundary(day, ZoneInfo("Europe/Amsterdam"))
 
 
 def _sort_order(sort: ExploreBeerSort, query: Select):
@@ -359,10 +357,6 @@ def _sort_order(sort: ExploreBeerSort, query: Select):
     }
     column = columns[field]
     return [column.is_(None), asc(column) if direction == "asc" else desc(column), asc(query.c.id)]
-
-
-def _literal_search(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _location(entity):

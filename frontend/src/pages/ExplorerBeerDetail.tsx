@@ -1,4 +1,8 @@
-import { isExplorerDetail, STYLE_COMPLETION_PATH } from "../utils/explorer";
+import {
+  CHECKIN_EXPLORER_PATH,
+  isExplorerDetail,
+  STYLE_COMPLETION_PATH,
+} from "../utils/explorer";
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -9,11 +13,16 @@ import {
 } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { fetchBeerDetail, fetchBeerHistory } from "../api/explore";
-import type { BeerCheckin, ExploreLocation } from "../api/explore";
+import type { BeerCheckin } from "../api/explore";
+import {
+  CheckinDetails,
+  locationLabel,
+  UntappdLink,
+} from "../components/CheckinDetails";
 import BeerArtwork from "../components/BeerArtwork";
 import BeerRatingChart from "../components/BeerRatingChart";
 import { Button } from "../components/ui";
-import { checkinDate, personalRating, safeImageUrl } from "../utils/explorer";
+import { checkinDate, personalRating } from "../utils/explorer";
 
 export function useBeerResource<T>(
   key: string,
@@ -62,43 +71,6 @@ function positivePage(value: string | null, fallback: number, max: number) {
   const number = Number(value);
   return Number.isSafeInteger(number) && number <= max ? number : fallback;
 }
-function locationLabel(location: ExploreLocation) {
-  return [location.city, location.state, location.country]
-    .filter(Boolean)
-    .join(", ");
-}
-function ExternalLink({
-  url,
-  children,
-}: {
-  url: string | null;
-  children: string;
-}) {
-  // Server-generated canonical links only; imported text is never a link target.
-  if (!url || !/^https:\/\/untappd\.com\/(beer|c)\/[1-9][0-9]*$/.test(url))
-    return null;
-  return (
-    <a href={url} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
-  );
-}
-function HistoryPhoto({ url }: { url: string }) {
-  const [failed, setFailed] = useState(false);
-  const safe = safeImageUrl(url);
-  return !safe || failed ? (
-    <p className="beer-photo-unavailable">Check-in photo unavailable</p>
-  ) : (
-    <img
-      className="beer-checkin-photo"
-      src={safe}
-      alt="Imported check-in photo"
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-    />
-  );
-}
 function HistoryEntry({ item }: { item: BeerCheckin }) {
   return (
     <li className="beer-checkin-entry">
@@ -109,40 +81,7 @@ function HistoryEntry({ item }: { item: BeerCheckin }) {
           </time>
           <strong>{personalRating(item.rating)}</strong>
         </header>
-        {item.comment && <p className="beer-checkin-comment">{item.comment}</p>}
-        {(item.serving_type || item.venue || item.purchase_venue) && (
-          <dl className="beer-checkin-metadata">
-            {item.serving_type && (
-              <div>
-                <dt>Serving</dt>
-                <dd>{item.serving_type}</dd>
-              </div>
-            )}
-            {item.venue && (
-              <div>
-                <dt>Check-in venue</dt>
-                <dd>
-                  {item.venue.name}
-                  {locationLabel(item.venue) && (
-                    <span>{locationLabel(item.venue)}</span>
-                  )}
-                </dd>
-              </div>
-            )}
-            {item.purchase_venue && (
-              <div>
-                <dt>Purchased at</dt>
-                <dd>{item.purchase_venue}</dd>
-              </div>
-            )}
-          </dl>
-        )}
-        {item.photo_url && (
-          <HistoryPhoto key={item.photo_url} url={item.photo_url} />
-        )}
-        <ExternalLink url={item.untappd_url}>
-          View original check-in on Untappd ↗
-        </ExternalLink>
+        <CheckinDetails item={item} />
       </article>
     </li>
   );
@@ -263,13 +202,15 @@ export default function ExplorerBeerDetail() {
           to={returnTo}
           state={detailBackState(location.state)}
         >
-          {returnTo.split("?")[0] === STYLE_COMPLETION_PATH
-            ? "← Back to style completion"
-            : returnTo.startsWith("/explore/styles/")
-              ? "← Back to style"
-              : returnTo.startsWith("/explore/breweries/")
-                ? "← Back to brewery"
-                : "← Back to Beer Explorer"}
+          {returnTo.split("?")[0] === CHECKIN_EXPLORER_PATH
+            ? "← Back to Check-in Explorer"
+            : returnTo.split("?")[0] === STYLE_COMPLETION_PATH
+              ? "← Back to style completion"
+              : returnTo.startsWith("/explore/styles/")
+                ? "← Back to style"
+                : returnTo.startsWith("/explore/breweries/")
+                  ? "← Back to brewery"
+                  : "← Back to Beer Explorer"}
         </Link>
         {isExplorerDetail(returnTo) && (
           <Link className="beer-detail-catalogue" to="/explore/beers">
@@ -337,9 +278,9 @@ export default function ExplorerBeerDetail() {
                   </div>
                 )}
               </dl>
-              <ExternalLink url={beer.untappd_url}>
+              <UntappdLink url={beer.untappd_url}>
                 View beer on Untappd ↗
-              </ExternalLink>
+              </UntappdLink>
             </div>
           </header>
           <section aria-label="Personal statistics">

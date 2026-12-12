@@ -30,6 +30,14 @@
   --color-focus: #805500;
   --color-overlay: rgb(10 18 28 / 64%);
 
+  /* Content links and navigation use separate state palettes. */
+  --color-link: #1558a6;
+  --color-link-visited: #743a99;
+  --color-link-hover: #103c70;
+  --color-link-pressed: #142a50;
+  --color-nav-current: #176b4d;
+  --color-nav-inactive: #475569;
+
   /* Action backgrounds and their readable foregrounds. */
   --color-action-primary: #176b4d;
   --color-action-primary-hover: #14583f;
@@ -101,6 +109,13 @@
     --color-border-disabled: #3b4b5b;
     --color-focus: #fbbf24;
     --color-overlay: rgb(0 0 0 / 72%);
+
+    --color-link: #86c5ff;
+    --color-link-visited: #d3aefb;
+    --color-link-hover: #b4ddff;
+    --color-link-pressed: #dcf0ff;
+    --color-nav-current: #63cfa0;
+    --color-nav-inactive: #c1ccd8;
 
     --color-action-primary: #55bd8d;
     --color-action-primary-hover: #6ed5a4;

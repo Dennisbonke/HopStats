@@ -457,22 +457,6 @@
   outline-offset: 3px;
 }
 
-.dashboard-page
-  a:not(.featured-milestone):not(.dashboard-milestone-row):not(
-    .dashboard-insight
-  ):not(.button-link) {
-  color: var(--color-action-primary);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-
-.dashboard-page
-  a:not(.featured-milestone):not(.dashboard-milestone-row):not(
-    .dashboard-insight
-  ):not(.button-link):hover {
-  color: var(--color-action-primary-hover);
-}
-
 .dashboard-page .button-link {
   display: inline-flex;
   min-height: 2.75rem;

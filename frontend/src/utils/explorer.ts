@@ -12,6 +12,7 @@ export function safeImageUrl(value: string | null): string | null {
   }
 }
 
+export const CHECKIN_EXPLORER_PATH = "/explore/checkins";
 export const STYLE_COMPLETION_PATH = "/explore/styles/completion";
 
 export function safeExplorerReturn(
@@ -24,6 +25,7 @@ export function safeExplorerReturn(
     return url.origin === window.location.origin &&
       !url.hash &&
       (url.pathname === STYLE_COMPLETION_PATH ||
+        url.pathname === CHECKIN_EXPLORER_PATH ||
         /^\/explore\/(beers|breweries|styles)(\/[1-9][0-9]*)?$/.test(
           url.pathname,
         ))
@@ -44,7 +46,7 @@ export function styleDetailUrl(id: number, search: string): string {
 export function safeCatalogueReturn(value: unknown): string | null {
   if (
     typeof value !== "string" ||
-    !/^\/explore\/(beers|breweries|styles(?:\/completion)?)(?:\?|$)/.test(
+    !/^\/explore\/(beers|breweries|checkins|styles(?:\/completion)?)(?:\?|$)/.test(
       value,
     ) ||
     value.length > 8192 ||
@@ -55,7 +57,7 @@ export function safeCatalogueReturn(value: unknown): string | null {
     const url = new URL(value, window.location.origin);
     return url.origin === window.location.origin &&
       !url.hash &&
-      /^\/explore\/(beers|breweries|styles(?:\/completion)?)$/.test(
+      /^\/explore\/(beers|breweries|checkins|styles(?:\/completion)?)$/.test(
         url.pathname,
       ) &&
       !url.searchParams.has("returnTo") &&
@@ -94,21 +96,28 @@ export function detailLink(
   },
 ) {
   const query = new URLSearchParams(location.search);
-  const catalogue = catalogueDestination(
-    query,
-    location.state,
-    location.pathname === STYLE_COMPLETION_PATH
-      ? location.pathname + location.search
-      : `/explore/${location.pathname.split("/")[2]}`,
-  );
+  const catalogue =
+    location.pathname === CHECKIN_EXPLORER_PATH
+      ? (safeCatalogueReturn(location.pathname + location.search) ??
+        CHECKIN_EXPLORER_PATH)
+      : catalogueDestination(
+          query,
+          location.state,
+          location.pathname === STYLE_COMPLETION_PATH
+            ? location.pathname + location.search
+            : `/explore/${location.pathname.split("/")[2]}`,
+        );
   query.delete("returnTo");
   query.delete("catalogueReturn");
   const previous = location.pathname + (query.size ? `?${query}` : "");
   const parents = Array.isArray(location.state?.explorerParents)
     ? (location.state.explorerParents as string[])
     : [];
+  const destinations = new URLSearchParams({ returnTo: previous });
+  if (location.pathname !== CHECKIN_EXPLORER_PATH || previous !== catalogue)
+    destinations.set("catalogueReturn", catalogue);
   return {
-    to: `/explore/${entity}/${id}?${new URLSearchParams({ returnTo: previous, catalogueReturn: catalogue })}`,
+    to: `/explore/${entity}/${id}?${destinations}`,
     state: {
       ...location.state,
       explorerCatalogueReturn: catalogue,

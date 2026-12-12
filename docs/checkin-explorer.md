@@ -1,0 +1,134 @@
+# M11.1.1 · Check-in Explorer and drill-down infrastructure
+
+M11.1.1 is implemented in the feature branch. CI, independent review, acceptance
+and deployment are tracked separately.
+
+## Check-in Explorer
+
+**Explorer → Check-ins** lists imported check-ins. A row shows the beer,
+brewery, observed style, occurrence time, individual rating, venue and serving
+type. Expand **Check-in details** for available comments, photos, purchase
+location and the canonical Untappd link. Beer links open the existing lifetime
+Beer Detail. Check-in dates are displayed in Europe/Amsterdam.
+
+**Matching beers** shows one row per beer in the same filtered check-in
+population. Its counts, average rating and first and last check-ins all refer
+to that population. This can include a beer first tried before the selected
+range and most recently tried after it. The separate Beer Explorer continues to
+use lifetime statistics.
+
+Both views show a summary of the entire filtered population. The average uses
+every rated check-in once. A zero rating contributes to the denominator and an
+unrated check-in does not. The summary and current page use one SQLite read
+transaction. An intervening import can change a subsequent request.
+
+## Population and filters
+
+All populated filters are combined with AND. Entity selectors accept one
+stable ID per dimension. Use **Apply filters** to update the results, or
+remove individual active filters immediately. Filter and result-view changes
+reset the page. A malformed URL can be reset from its error message.
+
+| Dimension | Query parameters | Semantics |
+| --- | --- | --- |
+| Name search | `search` | Case-insensitive literal substring of beer or brewery name, up to 200 characters. |
+| Occurrence date | `start`, `end`, `timezone` | Either inclusive calendar boundary may be omitted. Dates use YYYY-MM-DD. Europe/Amsterdam is the default. |
+| Exact occurrence timestamps | `start_at`, `end_before` | Optional inclusive start and exclusive end. ISO timestamps include an explicit offset. This mode is available in shared URLs. |
+| Entity | `beer_id`, `brewery_id`, `style_id` | Positive decimal IDs within SQLite's signed 64-bit range. `brewery_missing` and `style_missing` select missing identities. |
+| Individual rating | `rating_min`, `rating_max`, `unrated` | Numeric bounds use exact hundredths on the 0–5 scale. `unrated=true` selects null ratings. |
+| Beer ABV | `abv_min`, `abv_max`, `abv_missing` | Numeric bounds use hundredths on the 0–999.99 scale. `abv_missing=true` selects null ABV. |
+| Serving type | `serving_type`, `serving_missing` | Matches an imported value. Null and blank values count as missing. |
+| Brewery country | `brewery_country`, `brewery_country_missing` | A missing country includes check-ins with no brewery and breweries with no imported country. |
+| Venue country | `venue_country`, `venue_country_state` | `unknown` selects an imported venue with no country. `no_venue` selects check-ins without an imported venue. |
+| Activity | `activity=all\|discoveries\|repeats` | Uses lifetime imported history of the authenticated account. |
+
+Calendar bounds convert each local midnight separately. Internally the range
+starts at midnight of the start day and ends just before midnight after the end
+day. This handles 23- and 25-hour days and includes single-day selections.
+Exact timestamps and calendar bounds are mutually exclusive.
+
+Numeric bounds are inclusive by default. Set `rating_min_exclusive`,
+`rating_max_exclusive`, `abv_min_exclusive` or `abv_max_exclusive` to `true`
+with the associated bound for a strict inequality. For example, rating
+`[0, 1)` and `[1, 2)` share no check-ins. Include 5 by using an inclusive
+maximum for the final rating bucket. Unfiltered populations include missing
+metadata. Numeric bounds paired with a missing-value flag, a specific value
+paired with its missing state, and reversed or empty ranges return HTTP 422.
+
+A discovery is the account's first lifetime check-in of a beer, ordered by
+occurrence timestamp and then ascending check-in ID. All later check-ins of
+that beer are repeats. Classification uses lifetime ordering before other
+filters, including when a historical import changes the earliest check-in.
+Analytics shares this ordering. Explorer checks for an earlier record through
+the existing account/beer/time/ID index, so it only classifies activity when
+requested.
+
+## API and implementation
+
+`GET /api/v1/explore/checkins` is authenticated and uses the predicates above.
+It accepts `view=checkins|beers`, `sort=newest|oldest|rating_desc|rating_asc`,
+`page` and `page_size`. The defaults are check-ins, newest, 1 and 25. Page size
+is limited to 100. An out-of-range page resolves to the last page, or page 1
+with an empty result. Check-ins use occurrence time and ID to break rating
+ties. Scoped beer rating sorts use the exact average, then latest matching
+timestamp and beer ID. Missing ratings sort last in both rating directions.
+
+The response contains `view`, `items`, `page`, `page_size`, `total`,
+`total_pages` and `summary`. `total` is in the units of the selected view.
+`summary` contains `total_checkins`, `distinct_beers`, `rated_checkins` and
+nullable `average_rating`. Check-in rows extend the Beer Detail check-in
+record with the associated beer. Matching-beer rows use the Beer Explorer
+field names with scope-specific statistics.
+
+Use `GET /api/v1/explore/filter-options/{beers|breweries|styles}` for entity
+lookups and `GET /api/v1/explore/checkin-options/{serving_type|brewery_country|venue_country}`
+for imported text values. Both offer literal search, offset and bounded pages.
+Options come from the account's imported check-ins across all dates. Applying
+an option can produce an empty intersection with other filters.
+
+The SQLAlchemy `checkin_population` is shared by the summary, the check-in
+page and the grouped beer page. The account/time and account/beer/time/ID
+indexes support the candidate range and lifetime ordering checks. Beer and
+venue metadata are fetched for the current page. No schema migration, saved
+selection, external lookup, or background job is required.
+
+## Drill-down URL contract
+
+`CheckinScope` and `DrilldownSelection` in the frontend
+`checkinDrilldown.ts` module define a selection's exact predicates, source,
+label, metric, range and result view. Use `drilldownLink` to serialize links
+to `/explore/checkins`. A discovery or repeat metric supplies its matching
+activity predicate. The view can be selected independently of the metric.
+
+For a period chart point, pass the point's clipped calendar start and end.
+For a cumulative point, provide the full accumulation range through that
+point. Existing Analytics cumulative values include the lifetime baseline,
+so those selections omit the lower date boundary. `range=cumulative` labels
+the origin context. The serialized boundaries are the actual query contract.
+
+Origin metadata uses `source`, `label`, `metric`, `range` and `from` and is
+kept out of the API query. Allowed return routes are Dashboard, Analytics
+and existing Beer, Brewery and Style detail routes corresponding to the
+source. Internal query parameters such as Analytics period and zoom survive
+the return flow. Foreign URLs, fragments and nested return parameters are
+rejected. The existing Explorer helpers preserve the Check-in Explorer URL
+when returning from Beer Detail and restore list scroll position when an
+entry has a saved position. URL state also supports reload and browser
+history.
+
+M11.1.2 will connect chart selections and inline summaries to this contract.
+M11.1.3 will add Dashboard and entity-detail entry points. Both milestones
+remain planned.
+
+## Link styling
+
+Plain content links use semantic link, visited, hover and pressed colors with
+an underline and a visible focus outline. Visited colors use the browser's
+native CSS behavior. Components with their own styling use classed links.
+A component can opt into the content rules with `content-link`.
+
+Section navigation uses current and inactive navigation tokens, a green
+current indicator and shared focus styling. Explorer, the application shell
+and Style Completion navigation use state rather than browsing history for
+their visual treatment. Button links and clickable table rows and cards
+retain their component styling.

@@ -220,7 +220,7 @@ function Catalogue({
           {catalogue.source_provenance && <> · {catalogue.source_provenance}</>}
         </p>
       </div>
-      <nav className="style-completion-nav" aria-label="Completion views">
+      <nav className="section-nav" aria-label="Completion views">
         {(["progress", "history", "inventory"] as const).map((value) => (
           <Link
             key={value}
