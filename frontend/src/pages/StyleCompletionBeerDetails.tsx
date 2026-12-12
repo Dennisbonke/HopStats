@@ -257,13 +257,27 @@ export function CompletionDiagnostics({
   const location = useLocation();
   const expanded = expansion(params, "diagnostic", update);
   const { diagnostics, catalogue } = data;
+  const selection = diagnostics.some(
+    (item) => diagnosticIdentity(item) === expanded.id,
+  )
+    ? expanded.id
+    : "";
+  const [panel, setPanel] = useState({ selection, open: Boolean(selection) });
+  // A new observation can open the panel. Page and view changes keep its state.
+  if (panel.selection !== selection) {
+    setPanel({ selection, open: Boolean(selection) || panel.open });
+  }
+
   return (
     <details
       className="ui-card ui-card--standard style-completion-diagnostics"
-      open={
-        diagnostics.some((item) => diagnosticIdentity(item) === expanded.id) ||
-        undefined
-      }
+      open={panel.open}
+      onToggle={(event) => {
+        const open = event.currentTarget.open;
+        setPanel((current) =>
+          current.open === open ? current : { ...current, open },
+        );
+      }}
     >
       <summary>Style diagnostics ({diagnostics.length})</summary>
       {diagnostics.length ? (
@@ -299,7 +313,7 @@ export function CompletionDiagnostics({
                   </span>
                 </div>
                 <div id={controls} hidden={!open}>
-                  {open && (
+                  {panel.open && open && (
                     <>
                       <Link
                         {...completionBeerListLink(

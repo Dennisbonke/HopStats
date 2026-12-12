@@ -641,3 +641,86 @@ test("diagnostic URL expansion restores, preserves beer returns, and refreshes s
     await screen.findByRole("link", { name: "Mystery beer" }),
   ).toBeVisible();
 });
+
+test("collapsing diagnostics cancels the request and reopening restores the selected page", async () => {
+  const fixture = structuredClone(completionFixture);
+  const counts = { unique_beer_count: 26, checkin_count: 27 };
+  Object.assign(fixture.diagnostics[0], counts);
+  fixture.summary.diagnostics.unmapped = counts;
+  const detailRequests: { page: string | null; signal: AbortSignal }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init: RequestInit) => {
+      if (url === "/api/v1/explore/style-completion")
+        return Promise.resolve(json(fixture));
+      const { pathname, searchParams } = new URL(url, "http://localhost");
+      expect(pathname).toBe(
+        "/api/v1/explore/style-completion/diagnostics/beers",
+      );
+      expect(searchParams.get("diagnostic")).toBe("unmapped:7");
+      const page = searchParams.get("page");
+      detailRequests.push({ page, signal: init.signal! });
+      if (detailRequests.length === 2) {
+        return new Promise<Response>(() => {});
+      }
+      const beer = diagnosticBeerFixture.items[0];
+      return Promise.resolve(
+        json({
+          ...diagnosticBeerFixture,
+          page: Number(page),
+          total: counts.unique_beer_count,
+          checkin_count: counts.checkin_count,
+          items:
+            page === "1"
+              ? [
+                  beer,
+                  ...Array.from({ length: 24 }, (_, index) => ({
+                    ...beer,
+                    id: beer.id + index + 1,
+                    name: `Mystery beer ${index + 2}`,
+                    checkin_count: 1,
+                  })),
+                ]
+              : [
+                  {
+                    ...beer,
+                    id: beer.id + 25,
+                    name: "Last mystery beer",
+                    checkin_count: 1,
+                  },
+                ],
+        }),
+      );
+    }),
+  );
+
+  show();
+  const summary = await screen.findByText("Style diagnostics (1)");
+  const panel = summary.closest("details")!;
+  fireEvent.click(summary);
+  fireEvent.click(screen.getByRole("button", { name: /Unmapped style/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  expect(detailRequests.map(({ page }) => page)).toEqual(["1", "2"]);
+  expect(detailRequests[1].signal.aborted).toBe(false);
+
+  fireEvent.click(summary);
+  expect(panel).not.toHaveAttribute("open");
+  expect(detailRequests[1].signal.aborted).toBe(true);
+  expect(screen.getByLabelText("URL")).toHaveTextContent(
+    `${base}?diagnostic=unmapped%3A7%7E2`,
+  );
+
+  fireEvent.click(screen.getByRole("link", { name: "Inventory" }));
+  expect(panel).not.toHaveAttribute("open");
+  expect(detailRequests).toHaveLength(2);
+  expect(screen.getByLabelText("URL")).toHaveTextContent(
+    `${base}?diagnostic=unmapped%3A7%7E2&view=inventory`,
+  );
+
+  fireEvent.click(summary);
+  expect(
+    await screen.findByRole("link", { name: "Last mystery beer" }),
+  ).toBeVisible();
+  expect(screen.getByText("Page 2 of 2")).toBeVisible();
+  expect(detailRequests.map(({ page }) => page)).toEqual(["1", "2", "2"]);
+});
