@@ -2213,11 +2213,16 @@ for (const colorScheme of ["light", "dark"] as const) {
     test(`Analytics charts keep controls, labels, and legends usable across viewports ${width}px ${colorScheme}`, async ({
       page,
     }) => {
-      await stubApplication(
-        page,
-        analyticsResponsiveCheckins,
-        analyticsResponsiveTrends,
-      );
+      await page.clock.setFixedTime(new Date("2027-01-01T12:00:00Z"));
+      await stubApplication(page, analyticsResponsiveCheckins, {
+        ...analyticsResponsiveTrends,
+        checkin_freshness: {
+          export_generated_at: "2027-01-01T00:00:00Z",
+          latest_imported_at: "2027-01-01T01:00:00Z",
+          undated_export_upper_bound: null,
+          latest_checkin_at: "2026-12-31T12:00:00Z",
+        },
+      });
 
       await page.emulateMedia({ colorScheme });
       await page.goto(
@@ -2344,7 +2349,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       const calendarZero = page.locator(
         '.calendar-day[data-calendar-date="2026-01-01"]',
       );
-      await expect(calendarZero).toHaveAttribute("aria-label", /0 check-ins/);
+      await expect(calendarZero).toHaveAttribute(
+        "aria-label",
+        /0 recorded check-ins.*Within known export cutoff/,
+      );
       await expect(calendarZero).toHaveCSS(
         "background-color",
         colorScheme === "dark" ? "rgb(37, 55, 71)" : "rgb(238, 242, 247)",

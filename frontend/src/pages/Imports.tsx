@@ -192,8 +192,6 @@ function UploadSection({
   onImported,
   confirmReplacement = false,
   setConfirmReplacement,
-  sourceExportedAt = "",
-  setSourceExportedAt,
   riskAcknowledged = false,
   setRiskAcknowledged,
 }: {
@@ -205,12 +203,18 @@ function UploadSection({
   onImported: (result: ImportSummary) => void;
   confirmReplacement?: boolean;
   setConfirmReplacement?: (confirmed: boolean) => void;
-  sourceExportedAt?: string;
-  setSourceExportedAt?: (value: string) => void;
   riskAcknowledged?: boolean;
   setRiskAcknowledged?: (acknowledged: boolean) => void;
 }) {
+  const [sourceExportedAt, setSourceExportedAt] = useState("");
   const [exportTimezone, setExportTimezone] = useState(localTimezone);
+
+  function selectFile(file: File | null) {
+    setState({ ...initialState, file });
+    setSourceExportedAt("");
+    setExportTimezone(localTimezone);
+    setRiskAcknowledged?.(false);
+  }
 
   async function submit() {
     if (!state.file || (kind === "inventory" && !confirmReplacement)) return;
@@ -255,24 +259,18 @@ function UploadSection({
         <input
           type="file"
           accept=".csv,text/csv"
+          disabled={state.loading}
           aria-invalid={Boolean(state.error)}
           aria-describedby={
             state.error ? `import-${kind}-network-error` : undefined
           }
-          onChange={(event) =>
-            setState({
-              ...state,
-              file: event.target.files?.[0] ?? null,
-              error: null,
-              result: null,
-            })
-          }
+          onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
         />
       </label>
       {state.file && (
         <span className="selected-file">Selected: {state.file.name}</span>
       )}
-      {kind === "checkins" && setSourceExportedAt && (
+      {kind === "checkins" && (
         <div className="ui-form-stack">
           <FormField
             id="checkins-source-exported-at"
@@ -312,19 +310,17 @@ function UploadSection({
             />
             I understand this replaces the complete Untappd stash snapshot.
           </label>
-          {setSourceExportedAt && (
-            <FormField
-              id="inventory-source-exported-at"
-              label="Trusted export date (optional)"
-              className="date-input"
-            >
-              <input
-                type="datetime-local"
-                value={sourceExportedAt}
-                onChange={(event) => setSourceExportedAt(event.target.value)}
-              />
-            </FormField>
-          )}
+          <FormField
+            id="inventory-source-exported-at"
+            label="Trusted export date (optional)"
+            className="date-input"
+          >
+            <input
+              type="datetime-local"
+              value={sourceExportedAt}
+              onChange={(event) => setSourceExportedAt(event.target.value)}
+            />
+          </FormField>
           {state.result?.error_code === "undated_snapshot" &&
             setRiskAcknowledged && (
               <label className="confirmation warning-confirmation">
@@ -388,8 +384,6 @@ export default function Imports() {
   const [checkins, setCheckins] = useState<UploadState>(initialState);
   const [inventory, setInventory] = useState<UploadState>(initialState);
   const [confirmReplacement, setConfirmReplacement] = useState(false);
-  const [sourceExportedAt, setSourceExportedAt] = useState("");
-  const [checkinsExportedAt, setCheckinsExportedAt] = useState("");
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const [history, setHistory] = useState<ImportSummary[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -420,8 +414,6 @@ export default function Imports() {
           description="Adds to your check-in history. Records missing from a later export are preserved."
           state={checkins}
           setState={setCheckins}
-          sourceExportedAt={checkinsExportedAt}
-          setSourceExportedAt={setCheckinsExportedAt}
           onImported={refreshHistory}
         />
         <UploadSection
@@ -432,8 +424,6 @@ export default function Imports() {
           setState={setInventory}
           confirmReplacement={confirmReplacement}
           setConfirmReplacement={setConfirmReplacement}
-          sourceExportedAt={sourceExportedAt}
-          setSourceExportedAt={setSourceExportedAt}
           riskAcknowledged={riskAcknowledged}
           setRiskAcknowledged={setRiskAcknowledged}
           onImported={refreshHistory}

@@ -90,7 +90,7 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
 
   await page.emulateMedia({ colorScheme: "dark" });
   const incompleteDay = calendar.getByRole("gridcell", {
-    name: /5 January 2026: 2 recorded check-ins.*Incomplete export day/,
+    name: /^Monday, 5 January 2026: 2 recorded check-ins.*Incomplete export day$/,
   });
   await expect(incompleteDay).toHaveClass(/calendar-incomplete/);
   await incompleteDay.tap();
@@ -104,7 +104,10 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(321);
   await calendar
-    .getByRole("gridcell", { name: /6 January 2026: Not covered by export/ })
+    .getByRole("gridcell", {
+      name: "Tuesday, 6 January 2026: Not covered by export",
+      exact: true,
+    })
     .tap();
   await expect(selection).toContainText(
     "beyond the available export coverage bounds",

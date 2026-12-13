@@ -3,7 +3,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -65,54 +64,114 @@ test("renders import sections and empty history", async () => {
   expect(screen.getByText(/No imports yet/)).toBeInTheDocument();
 });
 
-test("selects and uploads a check-in file", async () => {
-  const fetchMock = vi
-    .fn()
-    .mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/v1/health") return Promise.resolve({ ok: true });
-      if (url === "/api/v1/auth/me")
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            id: 1,
-            username: "local",
-            created_at: "2026-10-14T00:00:00Z",
-          }),
-        });
-      if (options?.method === "POST") {
-        return Promise.resolve({ ok: true, json: async () => completed });
-      }
-      return Promise.resolve({ ok: true, json: async () => [] });
-    });
-  const user = userEvent.setup();
-  renderImports(fetchMock);
-  await screen.findByText("Untappd check-in CSV");
-  const file = new File(["beer_name,brewery_name"], "checkins.csv", {
-    type: "text/csv",
+function mockImportUploads(upload: (attempt: number) => Response) {
+  const submissions: FormData[] = [];
+  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === "/api/v1/auth/me") {
+      return Response.json({
+        id: 1,
+        username: "local",
+        created_at: "2026-10-14T00:00:00Z",
+      });
+    }
+    if (options?.method === "POST") {
+      submissions.push(options.body as FormData);
+      return upload(submissions.length);
+    }
+    return Response.json([]);
   });
-  await user.upload(screen.getAllByLabelText("Choose CSV file")[0], file);
-  expect(screen.getByText("Selected: checkins.csv")).toBeInTheDocument();
-  fireEvent.change(
-    screen.getByLabelText("Export generation date and time (optional)"),
-    {
-      target: { value: "2026-10-13T23:45" },
-    },
-  );
-  await user.click(screen.getAllByRole("button", { name: "Upload CSV" })[0]);
-  expect(await screen.findByText("Import complete")).toBeInTheDocument();
-  const options = fetchMock.mock.calls.find(
-    ([url]) => url === "/api/v1/imports/checkins",
-  )?.[1];
-  expect(options?.method).toBe("POST");
-  expect(options?.body.get("source_exported_at")).toBe("2026-10-13T23:45");
-  expect(options?.body.get("source_timezone")).toBe(
-    Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-  );
-  expect(
-    fetchMock.mock.calls.filter(([url]) => url === "/api/v1/imports"),
-  ).toHaveLength(2);
-});
+  renderImports(fetchMock);
+  return { submissions, fetchMock };
+}
+
+const exportTime = "2026-10-13T23:45";
+const checkinExportLabel = "Export generation date and time (optional)";
+const file = (name: string) =>
+  new File(["csv contents"], name, { type: "text/csv" });
+
+function enterExportTime(label = checkinExportLabel) {
+  fireEvent.change(screen.getByLabelText(label), {
+    target: { value: exportTime },
+  });
+}
+
+test.each([
+  {
+    source: "checkins",
+    region: "Untappd check-in CSV",
+    label: checkinExportLabel,
+  },
+  {
+    source: "inventory",
+    region: "Untappd stash CSV",
+    label: "Trusted export date (optional)",
+  },
+])(
+  "$source submits a dated file and then a different file without the old date",
+  async ({ source, region, label }) => {
+    const { submissions, fetchMock } = mockImportUploads(() =>
+      Response.json({ ...completed, source_type: source }),
+    );
+    const user = userEvent.setup();
+    const section = within(await screen.findByRole("region", { name: region }));
+    const picker = section.getByLabelText("Choose CSV file");
+    const upload = section.getByRole("button", { name: "Upload CSV" });
+    await user.upload(picker, file("newer.csv"));
+    expect(section.getByText("Selected: newer.csv")).toBeInTheDocument();
+    enterExportTime(label);
+    if (source === "inventory")
+      await user.click(section.getByLabelText(/understand this replaces/));
+    await user.click(upload);
+    expect(await section.findByText("Import complete")).toBeInTheDocument();
+    expect(submissions[0].get("source_exported_at")).toBe(exportTime);
+    if (source === "checkins")
+      expect(submissions[0].get("source_timezone")).toBe(
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      );
+
+    await user.upload(picker, file("older.csv"));
+    expect(section.queryByText("Import complete")).not.toBeInTheDocument();
+    await user.click(upload);
+    expect(await section.findByText("Import complete")).toBeInTheDocument();
+    expect(submissions).toHaveLength(2);
+    expect((submissions[1].get("file") as File).name).toBe("older.csv");
+    expect(submissions[1].has("source_exported_at")).toBe(false);
+    expect(submissions[1].has("source_timezone")).toBe(false);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/imports/${source}`,
+      expect.objectContaining({ method: "POST", body: submissions[1] }),
+    );
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === "/api/v1/imports"),
+    ).toHaveLength(3);
+  },
+);
+
+test.each(["replace", "clear and replace"])(
+  "%s a dated file before submitting it",
+  async (action) => {
+    const { submissions } = mockImportUploads(() => Response.json(completed));
+    const user = userEvent.setup();
+    const section = within(
+      await screen.findByRole("region", { name: "Untappd check-in CSV" }),
+    );
+    const picker = section.getByLabelText("Choose CSV file");
+    const upload = section.getByRole("button", { name: "Upload CSV" });
+    await user.upload(picker, file("first.csv"));
+    enterExportTime();
+    if (action === "clear and replace") {
+      await user.upload(picker, []);
+      expect(upload).toBeDisabled();
+      expect(section.getByLabelText(checkinExportLabel)).toHaveValue("");
+    }
+    await user.upload(picker, file("second.csv"));
+    await user.click(upload);
+    expect(await section.findByText("Import complete")).toBeInTheDocument();
+    expect(submissions).toHaveLength(1);
+    expect((submissions[0].get("file") as File).name).toBe("second.csv");
+    expect(submissions[0].has("source_exported_at")).toBe(false);
+  },
+);
 
 test("requires stash replacement confirmation and displays validation errors", async () => {
   const failed = {
@@ -222,35 +281,43 @@ test("requires a second acknowledgement for an undated replacement", async () =>
   expect(uploads).toBe(2);
 });
 
-test("displays a network error", async () => {
-  const fetchMock = vi
-    .fn()
-    .mockImplementation((url: string, options?: RequestInit) => {
-      if (url === "/api/v1/health") return Promise.resolve({ ok: true });
-      if (url === "/api/v1/auth/me")
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            id: 1,
-            username: "local",
-            created_at: "2026-10-14T00:00:00Z",
-          }),
-        });
-      if (options?.method === "POST")
-        return Promise.reject(new Error("offline"));
-      return Promise.resolve({ ok: true, json: async () => [] });
+test.each(["network error", "validation error"])(
+  "a retry after a %s retains the current file metadata",
+  async (failure) => {
+    const message =
+      failure === "network error"
+        ? "Network error while uploading the file"
+        : "This export time is ambiguous.";
+    const { submissions } = mockImportUploads((attempt) => {
+      if (attempt > 1) return Response.json(completed);
+      if (failure === "network error") throw new Error("offline");
+      return Response.json({ detail: message }, { status: 422 });
     });
-  const user = userEvent.setup();
-  renderImports(fetchMock);
-  await screen.findByText("Untappd check-in CSV");
-  const file = new File(["data"], "checkins.csv", { type: "text/csv" });
-  await user.upload(screen.getAllByLabelText("Choose CSV file")[0], file);
-  await user.click(screen.getAllByRole("button", { name: "Upload CSV" })[0]);
-  await waitFor(() =>
-    expect(screen.getByText(/Network error/)).toBeInTheDocument(),
-  );
-});
+    const user = userEvent.setup();
+    const section = within(
+      await screen.findByRole("region", { name: "Untappd check-in CSV" }),
+    );
+    const upload = section.getByRole("button", { name: "Upload CSV" });
+    await user.upload(
+      section.getByLabelText("Choose CSV file"),
+      file("retry.csv"),
+    );
+    enterExportTime();
+    await user.click(upload);
+    expect(await section.findByRole("alert")).toHaveTextContent(message);
+    await user.click(upload);
+    expect(await section.findByText("Import complete")).toBeInTheDocument();
+    expect(section.queryByRole("alert")).not.toBeInTheDocument();
+    expect(submissions).toHaveLength(2);
+    for (const payload of submissions) {
+      expect((payload.get("file") as File).name).toBe("retry.csv");
+      expect(payload.get("source_exported_at")).toBe(exportTime);
+      expect(payload.get("source_timezone")).toBe(
+        submissions[0].get("source_timezone"),
+      );
+    }
+  },
+);
 
 test("history preserves complete records and refreshes both responsive presentations", async () => {
   const filename = `untappd-${"long-export-name".repeat(12)}.csv`;
