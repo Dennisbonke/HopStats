@@ -26,6 +26,72 @@ import "./StyleCompletion.css";
 
 const StyleCompletionHistory = lazy(() => import("./StyleCompletionHistory"));
 
+const redditLegacyReference =
+  /https:\/\/www\.reddit\.com\/r\/Untappd\/comments\/[a-z0-9]+\/[a-z0-9_]+\/(?=\s|$|[.,;)])/;
+
+function CatalogueProvenance({
+  catalogue,
+}: {
+  catalogue: AvailableCompletion["catalogue"];
+}) {
+  const source = safeImageUrl(catalogue.source_url);
+  const provenance = catalogue.source_provenance;
+  const reference = provenance?.match(redditLegacyReference);
+  return (
+    <details className="style-completion-provenance">
+      <summary>Catalogue provenance</summary>
+      <div className="style-completion-provenance-content">
+        <p>
+          Source ·{" "}
+          {source ? (
+            <a
+              className="content-link"
+              href={source}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {catalogue.source_name}
+            </a>
+          ) : (
+            catalogue.source_name
+          )}
+        </p>
+        <p>
+          Verified{" "}
+          <time dateTime={catalogue.verified_at}>{catalogue.verified_at}</time>
+        </p>
+        {provenance && (
+          <p>
+            {reference?.index !== undefined ? (
+              <>
+                {provenance.slice(0, reference.index)}
+                <a
+                  className="content-link"
+                  href={reference[0]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Reddit legacy styles announcement
+                </a>
+                {provenance.slice(reference.index + reference[0].length)}
+              </>
+            ) : (
+              provenance
+            )}
+          </p>
+        )}
+        <p>
+          Catalogue SHA-256 <code>{catalogue.checksum}</code>
+        </p>
+        <p>
+          HopStats reconstructed the eligibility baseline from the available
+          sources. Untappd has not certified this classification.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 const sortLabels = {
   name_asc: "Name A–Z",
   unique_beers_desc: "Most unique beers",
@@ -188,7 +254,6 @@ function Catalogue({
     if (next.toString() !== params.toString()) setParams(next);
   }
 
-  const source = safeImageUrl(catalogue.source_url);
   return (
     <>
       <div className="ui-card ui-card--standard style-completion-overview">
@@ -209,16 +274,10 @@ function Catalogue({
           <p>Your check-ins have not completed any eligible styles yet.</p>
         )}
         <p className="style-completion-secondary">
-          Catalogue {catalogue.version} ·{" "}
-          {source ? (
-            <a href={source}>{catalogue.source_name}</a>
-          ) : (
-            catalogue.source_name
-          )}{" "}
-          · Verified{" "}
+          Catalogue {catalogue.version} · Verified{" "}
           <time dateTime={catalogue.verified_at}>{catalogue.verified_at}</time>
-          {catalogue.source_provenance && <> · {catalogue.source_provenance}</>}
         </p>
+        <CatalogueProvenance catalogue={catalogue} />
       </div>
       <nav className="section-nav" aria-label="Completion views">
         {(["progress", "history", "inventory"] as const).map((value) => (

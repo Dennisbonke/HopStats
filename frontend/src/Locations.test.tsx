@@ -79,6 +79,7 @@ test("shows hierarchy, aliases, descendant counts, and unresolved link", async (
   );
   expect(screen.getByText("Main Storage → Cellar")).toBeInTheDocument();
   expect(screen.getByText("Aliases: Cellar stash")).toBeInTheDocument();
+  expect(screen.getByText("Main Storage · 3 records · 5 units")).toBeVisible();
   expect(screen.getAllByText("3 records").length).toBe(2);
   expect(screen.getByText("View unresolved inventory")).toBeInTheDocument();
 });

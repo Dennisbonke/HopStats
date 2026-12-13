@@ -436,13 +436,12 @@ export default function Locations() {
                   <div className="section-heading">
                     <div>
                       <h3>{selected.name}</h3>
-                      <span className="muted">{selected.path}</span>
-                      <span className="muted">
-                        {selected.record_count} records · {selected.total_units}{" "}
-                        units
+                      <p className="muted location-summary">
+                        {selected.path} · {selected.record_count} records ·{" "}
+                        {selected.total_units} units
                         {selected.unique_beers !== undefined &&
                           ` · ${selected.unique_beers} unique beers`}
-                      </span>
+                      </p>
                     </div>
                     <Link
                       className="button-link small-link"

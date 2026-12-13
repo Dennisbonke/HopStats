@@ -5,19 +5,6 @@
   color: var(--color-text-primary);
 }
 
-.milestone-page > a,
-.milestone-state a {
-  display: inline-flex;
-  min-height: 2.75rem;
-  align-items: center;
-  color: var(--color-action-primary);
-  font-weight: 650;
-  text-underline-offset: 0.15em;
-  overflow-wrap: anywhere;
-}
-
-.milestone-page > a:focus-visible,
-.milestone-state a:focus-visible,
 .milestone-card:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;

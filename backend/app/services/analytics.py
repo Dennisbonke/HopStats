@@ -5,6 +5,7 @@ from sqlalchemy import Integer, and_, case, cast, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..db import begin_sqlite_transaction
 from ..local_calendar import local_checkin_time
 from ..models import Checkin
 from ..schemas.analytics import (
@@ -17,6 +18,7 @@ from ..schemas.analytics import (
     DrinkingTrendWeekday,
     DrinkingTrendWeekdayHour,
 )
+from .checkin_freshness import checkin_export_freshness
 from .checkin_population import discovery_rank, local_bucket, local_weekday, utc_boundary
 
 
@@ -255,6 +257,10 @@ class AnalyticsService:
                 f"range creates more than {self.max_buckets} buckets; choose a shorter range"
             )
 
+        freshness = None
+        if include_daily:
+            begin_sqlite_transaction(self.session)
+            freshness = checkin_export_freshness(self.session, user_id)
         # SQL windowing preserves M7's global discovery rank, but only the compact
         # local-day/hour groups for the selected period cross into Python.
         ranked = (
@@ -368,6 +374,7 @@ class AnalyticsService:
             end=end,
             timezone=timezone_name,
             daily=daily,
+            checkin_freshness=freshness,
             weekday=[
                 DrinkingTrendWeekday(
                     weekday=i, days_in_period=weekday_days[i], **values(weekday_counts[i])

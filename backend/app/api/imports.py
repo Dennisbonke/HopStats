@@ -14,6 +14,7 @@ from ..db import get_db
 from ..models import ImportError as ImportErrorRecord
 from ..models import ImportRun, User
 from ..schemas.api_imports import ImportDetailResponse, ImportSummaryResponse
+from ..services.checkin_freshness import parse_export_time
 from ..services.import_service import ImportService
 
 router = APIRouter(prefix="/api/v1/imports", tags=["imports"])
@@ -68,10 +69,20 @@ async def import_checkins(
     session: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     _: Annotated[None, Depends(require_csrf)],
+    source_exported_at: Annotated[str | None, Form()] = None,
+    source_timezone: Annotated[str | None, Form()] = None,
 ):
+    try:
+        export_time = (
+            parse_export_time(source_exported_at, source_timezone) if source_exported_at else None
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     payload = await upload_bytes(file)
     filename = Path(file.filename or "checkins.csv").name
-    run = await run_in_threadpool(ImportService().import_checkins, user.id, filename, payload)
+    run = await run_in_threadpool(
+        ImportService().import_checkins, user.id, filename, payload, export_time
+    )
     return result(run, session)
 
 

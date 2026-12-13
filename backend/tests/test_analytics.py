@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 
+from backend.app import db
 from backend.app.db import SessionLocal
 from backend.app.models import Beer, Checkin, User
 
@@ -397,6 +398,64 @@ def test_drinking_trends_empty_period_short_week_and_range_cap(client):
     )
 
 
+def test_drinking_trends_reads_freshness_and_activity_from_one_snapshot(client):
+    from backend.app.services.import_service import ImportService
+
+    owner = user_id()
+    with SessionLocal.begin() as writer:
+        other = User(username="trends-snapshot-other")
+        writer.add(other)
+        writer.flush()
+        other_id = other.id
+
+    importer = ImportService()
+    header = b"checkin_id,bid,brewery_id,beer_name,brewery_name,created_at\n"
+
+    def import_export(account, external_id, event_day, cutoff_day):
+        row = f"{external_id},beer-a,brewery-a,Beer,Brewery,{event_day}T08:00:00Z\n"
+        run = importer.import_checkins(
+            account, "checkins.csv", header + row.encode(), utc(f"{cutoff_day}T12:00:00")
+        )
+        assert (run.status, run.inserted_count) == ("completed", 1)
+
+    import_export(owner, "first", "2026-04-01", "2026-04-01")
+    import_export(other_id, "other", "2026-04-02", "2026-04-03")
+    committed = False
+
+    def import_during_daily_read(_conn, _cursor, statement, _parameters, _context, _executemany):
+        nonlocal committed
+        if not committed and "WITH ranked_trend_checkins AS" in statement:
+            # Freshness has already read the snapshot. WAL allows the separate
+            # writer session to commit before the original reader queries activity.
+            committed = True
+            import_export(owner, "later", "2026-04-02", "2026-04-02")
+
+    def trends():
+        response = client.get(
+            "/api/v1/analytics/drinking-trends",
+            params={"start": "2026-04-01", "end": "2026-04-02", "timezone": "UTC"},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    event.listen(db.engine, "before_cursor_execute", import_during_daily_read)
+    try:
+        earlier = trends()
+    finally:
+        event.remove(db.engine, "before_cursor_execute", import_during_daily_read)
+
+    assert committed
+    assert earlier["checkin_freshness"]["export_generated_at"] == "2026-04-01T12:00:00Z"
+    assert earlier["checkin_freshness"]["latest_checkin_at"] == "2026-04-01T08:00:00Z"
+    assert [day["total"] for day in earlier["daily"]] == [1, 0]
+
+    later = trends()
+    assert later["checkin_freshness"]["export_generated_at"] == "2026-04-02T12:00:00Z"
+    assert later["checkin_freshness"]["latest_checkin_at"] == "2026-04-02T08:00:00Z"
+    assert [day["total"] for day in later["daily"]] == [1, 1]
+    assert [day["repeats"] for day in later["daily"]] == [0, 1]
+
+
 def test_drinking_trends_aggregate_only_multiyear_retains_lifetime_discoveries(client):
     owner = user_id()
     add_checkin(owner, "history-beer", utc("2023-12-30T12:00:00"), "history-first")
@@ -413,6 +472,7 @@ def test_drinking_trends_aggregate_only_multiyear_retains_lifetime_discoveries(c
     assert response.status_code == 200
     result = response.json()
     assert result["daily"] == []
+    assert result["checkin_freshness"] is None
     assert sum(row["total"] for row in result["weekday"]) == 2
     assert sum(row["discoveries"] for row in result["weekday"]) == 1
     assert sum(row["repeats"] for row in result["weekday"]) == 1

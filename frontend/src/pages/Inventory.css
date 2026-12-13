@@ -499,7 +499,7 @@
 .inventory-page .inventory-allocation-editor fieldset,
 .inventory-page .inventory-allocation-picker {
   display: grid;
-  gap: 0.65rem;
+  gap: var(--space-form-fields);
   min-width: 0;
 }
 

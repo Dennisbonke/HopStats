@@ -65,6 +65,12 @@ const trendsSample = {
   start: "2026-01-01",
   end: "2026-01-02",
   timezone: "Europe/Amsterdam",
+  checkin_freshness: {
+    export_generated_at: "2026-01-02T10:00:00Z",
+    latest_imported_at: "2026-01-02T11:00:00Z",
+    undated_export_upper_bound: null,
+    latest_checkin_at: "2026-01-01T22:00:00Z",
+  },
   daily: [
     { date: "2026-01-01", total: 2, discoveries: 1, repeats: 1 },
     { date: "2026-01-02", total: 0, discoveries: 0, repeats: 0 },
@@ -1877,7 +1883,7 @@ test("trends handles empty aggregates and ignores stale period responses", async
   });
   expect(
     await screen.findByText(
-      /No check-ins in 2026 for the selected reporting period/,
+      /No recorded check-ins in 2026 for the selected reporting period/,
     ),
   ).toBeInTheDocument();
 });
@@ -2007,7 +2013,7 @@ test("calendar and recurring points commit independently of previews and average
   const { summaries } = mockSelectionApis();
   renderAnalytics(trendsUrl);
   const calendar = await screen.findByRole("gridcell", {
-    name: /1 January 2026: 2 check-ins/,
+    name: /1 January 2026: 2 recorded check-ins/,
   });
   fireEvent.focus(calendar);
   expect(summaries).not.toHaveBeenCalled();
@@ -2227,7 +2233,7 @@ test("clears the calendar selection when All-time bounds resolve empty and keeps
   );
   fireEvent.click(
     await screen.findByRole("gridcell", {
-      name: /^Thursday, 1 January 2026: 2 check-ins/,
+      name: /^Thursday, 1 January 2026: 2 recorded check-ins/,
     }),
   );
   expect(currentQuery()).toHaveTextContent("selection_date=2026-01-01");

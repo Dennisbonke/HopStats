@@ -36,6 +36,13 @@ type DrinkingTrendCounts = {
   repeats: number;
 };
 
+export type CheckinExportFreshness = {
+  export_generated_at: string | null;
+  latest_imported_at: string | null;
+  undated_export_upper_bound: string | null;
+  latest_checkin_at: string | null;
+};
+
 export type DrinkingTrends = {
   start: string;
   end: string;
@@ -46,6 +53,7 @@ export type DrinkingTrends = {
   >;
   hourly: Array<DrinkingTrendCounts & { hour: number }>;
   weekday_hour: Array<DrinkingTrendCounts & { weekday: number; hour: number }>;
+  checkin_freshness?: CheckinExportFreshness | null;
 };
 
 export async function fetchCheckinAnalytics(

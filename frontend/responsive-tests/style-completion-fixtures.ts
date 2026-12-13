@@ -15,12 +15,17 @@ const missing = {
   aliases: [],
 } satisfies Partial<CompletionStyle>;
 
+export const redditStyleSource =
+  "https://www.reddit.com/r/Untappd/comments/1qeo9zj/the_new_legacy_styles_just_went_live/";
+export const sourceChecksum =
+  "70a7e413ba573854f9e548649c367408096a2fba31181223f2a9469e8b4e3f8f";
+
 const catalogue = {
   version: "2026-01-15.1",
   checksum: "a".repeat(64),
   source_name: "Untappd",
   source_url: "https://example.test/fixture-style-catalogue",
-  source_provenance: null,
+  source_provenance: `Untappd Top Rated snapshot retrieved 2026-01-14, source SHA-256 ${sourceChecksum}. Eligibility follows the approved HopStats baseline reconstructed from ${redditStyleSource} and subsequent changes.`,
   verified_at: "2026-01-14",
 };
 

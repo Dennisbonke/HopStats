@@ -38,7 +38,7 @@ export default function ExplorerStyleDetail() {
         aria-label="Detail navigation"
       >
         <Link
-          className="beer-detail-back"
+          className="return-link beer-detail-back"
           to={returnTo}
           state={detailBackState(location.state)}
         >
@@ -53,7 +53,10 @@ export default function ExplorerStyleDetail() {
                   : "← Back to styles"}
         </Link>
         {(fromCompletion || isExplorerDetail(returnTo)) && (
-          <Link className="beer-detail-catalogue" to="/explore/styles">
+          <Link
+            className="return-link beer-detail-catalogue"
+            to="/explore/styles"
+          >
             Style catalogue
           </Link>
         )}

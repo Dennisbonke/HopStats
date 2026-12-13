@@ -9,7 +9,7 @@
 | M11.5.1 — Style Completion Foundation | Implemented; includes the approved 282-style baseline |
 | M11.5.2 — Extended Style Completion | Merged into master |
 | M11.1.1 — Drill-down Infrastructure and Check-in Explorer | Merged in PR #94 |
-| M11.1.2 — Interactive Analytics Charts | Implemented in the feature branch. CI, independent review, acceptance and deployment tracked separately |
+| M11.1.2 — Interactive Analytics Charts | Merged in PR #97. Acceptance and deployment are tracked separately |
 | M11.1.3 — Dashboard and Entity-detail Integration | Planned |
 | M11.2 — Entity Comparisons | Planned |
 | M11.3 — Correlation Analysis | Planned |
@@ -24,3 +24,23 @@ for M11.1.2.
 See [M10.2](explorer-m10-2.md) and [M10.3](explorer-m10-3.md) for contracts,
 import limitations and remaining manual acceptance. This file records the
 Explorer milestones only; implementation is not acceptance or deployment.
+
+
+## Maintenance after M11.1.2
+
+The [post-M11.1.2 maintenance change](post-m11-maintenance.md) covers inventory
+location summaries, import history, link and form consistency, catalogue
+provenance and calendar export freshness. It is a standalone maintenance change
+between M11.1.2 and M11.1.3.
+
+## M12 Settings and Customization backlog
+
+**I05 — Configurable indefinite-storage dates.** Allow each account to opt in
+to one or more explicitly configured sentinel dates. The feature starts
+disabled. Keep the date originally imported and recognize configured dates
+retroactively without reimport. Matching records display an indefinite-storage
+indicator and are excluded from suspicious-date warnings and expiry countdowns.
+Apply normal date validation to other records. For example, an account could
+choose `2100-01-01` for explicitly indefinite, humorous distant dates or beers
+set aside for long-term cellaring. This classification expresses the account
+owner's intent and carries no product shelf-life guarantee.

@@ -11,6 +11,7 @@ export type ImportSummary = {
   sha256: string;
   started_at: string;
   completed_at: string | null;
+  source_exported_at?: string | null;
   status: "processing" | "completed" | "failed";
   inserted_count: number;
   updated_count: number;
@@ -26,8 +27,10 @@ export class ImportApiError extends Error {
   readonly status: number;
   readonly summary: ImportSummary | null;
 
-  constructor(status: number, summary: ImportSummary | null) {
-    super(summary?.error_summary ?? `Import request failed (${status})`);
+  constructor(status: number, summary: ImportSummary | null, detail?: string) {
+    super(
+      summary?.error_summary ?? detail ?? `Import request failed (${status})`,
+    );
     this.name = "ImportApiError";
     this.status = status;
     this.summary = summary;
@@ -35,14 +38,18 @@ export class ImportApiError extends Error {
 }
 
 async function parseResponse(response: Response): Promise<ImportSummary> {
-  let body: ImportSummary | null = null;
+  let body: (ImportSummary & { detail?: unknown }) | null = null;
   try {
     body = (await response.json()) as ImportSummary;
   } catch {
     // Keep a useful network/server error when the response is not JSON.
   }
   if (!response.ok) {
-    throw new ImportApiError(response.status, body);
+    throw new ImportApiError(
+      response.status,
+      typeof body?.id === "number" ? body : null,
+      typeof body?.detail === "string" ? body.detail : undefined,
+    );
   }
   if (!body) {
     throw new Error("The server returned an empty import response");
@@ -57,12 +64,15 @@ export async function uploadImport(
   sourceExportedAt?: string,
   allowOlder = false,
   allowUndated = false,
+  sourceTimezone?: string,
 ): Promise<ImportSummary> {
   const form = new FormData();
   form.append("file", file);
+  if (sourceExportedAt) form.append("source_exported_at", sourceExportedAt);
+  if (kind === "checkins" && sourceExportedAt && sourceTimezone)
+    form.append("source_timezone", sourceTimezone);
   if (kind === "inventory") {
     form.append("confirm_replacement", String(confirmReplacement));
-    if (sourceExportedAt) form.append("source_exported_at", sourceExportedAt);
     form.append("allow_older", String(allowOlder));
     form.append("allow_undated", String(allowUndated));
   }

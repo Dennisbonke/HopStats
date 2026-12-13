@@ -460,6 +460,7 @@ export default function Analytics() {
           selection.date,
           calendarYear,
           trendsReportingRange,
+          TIMEZONE,
         )));
   const invalidCalendarYear =
     !!rawCalendarYear &&

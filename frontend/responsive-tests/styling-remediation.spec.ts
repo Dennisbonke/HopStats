@@ -341,6 +341,12 @@ const drinkingTrends = {
   start: "2026-01-01",
   end: "2026-12-31",
   timezone: "Europe/Amsterdam",
+  checkin_freshness: {
+    export_generated_at: null,
+    latest_imported_at: null,
+    undated_export_upper_bound: null,
+    latest_checkin_at: null,
+  },
   daily: Array.from({ length: 365 }, (_, index) => ({
     date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
     total: index % 3,
@@ -681,7 +687,8 @@ async function stubApplication(
           started_at: "2026-01-01T12:00:00Z",
           completed_at: "2026-01-01T12:00:05Z",
           status: "completed",
-          inserted_count: 4,
+          source_exported_at: "2026-01-01T10:00:00Z",
+          inserted_count: 1234567,
           updated_count: 0,
           unchanged_count: 0,
           removed_count: 0,
@@ -697,6 +704,7 @@ async function stubApplication(
           sha256: "test-hash-2",
           started_at: "2026-01-02T12:00:00Z",
           completed_at: "2026-01-02T12:00:05Z",
+          source_exported_at: null,
           status: "failed",
           inserted_count: 0,
           updated_count: 0,
@@ -714,6 +722,7 @@ async function stubApplication(
           sha256: "test-hash-3",
           started_at: "2026-01-03T12:00:00Z",
           completed_at: null,
+          source_exported_at: null,
           status: "processing",
           inserted_count: 0,
           updated_count: 0,
@@ -1721,6 +1730,7 @@ test("Imports use the semantic theme and keep controls and history readable", as
   page,
 }) => {
   await stubApplication(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -1806,7 +1816,9 @@ test("Imports use the semantic theme and keep controls and history readable", as
             },
           ];
     for (const expectedBadge of statusVariants) {
-      const badge = page.getByText(expectedBadge.label, { exact: true });
+      const badge = page
+        .locator(".history-card .ui-status-badge:visible")
+        .filter({ hasText: expectedBadge.label });
       await expect(badge).toHaveCSS("background-color", expectedBadge.surface);
       await expect(badge).toHaveCSS("color", expectedBadge.text);
       await expect(badge).toHaveCSS("border-top-color", expectedBadge.border);
@@ -1827,7 +1839,9 @@ test("Imports use the semantic theme and keep controls and history readable", as
         `${colorScheme} ${expectedBadge.label} badge`,
       );
     }
-    const status = page.getByText("completed", { exact: true });
+    const status = page
+      .locator(".history-card .ui-status-badge:visible")
+      .filter({ hasText: "completed" });
 
     const dateField = page.getByLabel("Trusted export date (optional)");
     await expect(dateField).toHaveAttribute(
@@ -2199,11 +2213,16 @@ for (const colorScheme of ["light", "dark"] as const) {
     test(`Analytics charts keep controls, labels, and legends usable across viewports ${width}px ${colorScheme}`, async ({
       page,
     }) => {
-      await stubApplication(
-        page,
-        analyticsResponsiveCheckins,
-        analyticsResponsiveTrends,
-      );
+      await page.clock.setFixedTime(new Date("2027-01-01T12:00:00Z"));
+      await stubApplication(page, analyticsResponsiveCheckins, {
+        ...analyticsResponsiveTrends,
+        checkin_freshness: {
+          export_generated_at: "2027-01-01T00:00:00Z",
+          latest_imported_at: "2027-01-01T01:00:00Z",
+          undated_export_upper_bound: null,
+          latest_checkin_at: "2026-12-31T12:00:00Z",
+        },
+      });
 
       await page.emulateMedia({ colorScheme });
       await page.goto(
@@ -2330,7 +2349,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       const calendarZero = page.locator(
         '.calendar-day[data-calendar-date="2026-01-01"]',
       );
-      await expect(calendarZero).toHaveAttribute("aria-label", /0 check-ins/);
+      await expect(calendarZero).toHaveAttribute(
+        "aria-label",
+        /0 recorded check-ins.*Within known export cutoff/,
+      );
       await expect(calendarZero).toHaveCSS(
         "background-color",
         colorScheme === "dark" ? "rgb(37, 55, 71)" : "rgb(238, 242, 247)",
@@ -3358,8 +3380,15 @@ test("Locations preserve hierarchy and wrap long names at every viewport", async
       await expect(
         page.getByRole("heading", { name: longLocationName }),
       ).toBeVisible();
+      const locationSummary = page.locator(
+        ".location-detail-panel .location-summary",
+      );
+      await expect(locationSummary).toHaveText(
+        `${longLocationPath} · 4 records · 8 units`,
+      );
+      await expect(locationSummary).toHaveCSS("overflow-wrap", "anywhere");
       await expectReadable(
-        page.locator(".location-detail-panel .muted").first(),
+        locationSummary,
         `${colorScheme} location path at ${width}px`,
       );
       await expect(
@@ -3377,8 +3406,8 @@ test("Imports keep long filenames, results, and history local to their surfaces"
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    for (const width of [320, 390, 768, 1280]) {
-      await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    for (const width of [320, 390, 768, 844, 1280]) {
+      await page.setViewportSize({ width, height: width === 844 ? 390 : 844 });
       await page.goto("/imports");
       await expect(page.locator(".app")).toHaveClass(/theme-aware/);
       await expectNoDocumentOverflow(page);
@@ -3425,15 +3454,38 @@ test("Imports keep long filenames, results, and history local to their surfaces"
         `${colorScheme} import validation message at ${width}px`,
       );
 
-      const history = page.getByRole("region", {
-        name: "Import history table",
+      const history = page.getByRole(width === 1280 ? "table" : "list", {
+        name: "Import history",
       });
-      await expect(history).toHaveAttribute("tabindex", "0");
+      const hiddenHistory = page.getByRole(width === 1280 ? "list" : "table", {
+        name: "Import history",
+      });
+      await expect(history).toBeVisible();
+      await expect(hiddenHistory).toHaveCount(0);
+      if (width === 1280) {
+        await expect(
+          history.getByRole("columnheader", { name: "Unchanged" }),
+        ).toHaveCSS("white-space", "nowrap");
+      } else {
+        await expect(history.getByRole("listitem")).toHaveCount(3);
+      }
+      await expect(
+        history.getByText(longImportFilename, { exact: true }),
+      ).toBeVisible();
+      await expect(history.getByText("1234567", { exact: true })).toBeVisible();
+      await expect(
+        history.getByText("Check-ins", { exact: true }).first(),
+      ).toBeVisible();
+      await expect(history.getByText("Stash", { exact: true })).toBeVisible();
+      await expect(
+        history.getByText(longImportError, { exact: true }),
+      ).toBeVisible();
       for (const status of ["completed", "failed", "processing"]) {
-        const badge = page.locator(".history-card .ui-status-badge").filter({
-          hasText: status,
-        });
+        const badge = history
+          .locator(".ui-status-badge")
+          .filter({ hasText: status });
         await expect(badge).toBeVisible();
+        await expect(badge).toHaveCSS("white-space", "nowrap");
         await expectReadable(badge, `${colorScheme} ${status} import history`);
       }
       await expectNoDocumentOverflow(page);

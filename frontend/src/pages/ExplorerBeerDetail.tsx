@@ -198,7 +198,7 @@ export default function ExplorerBeerDetail() {
         aria-label="Detail navigation"
       >
         <Link
-          className="beer-detail-back"
+          className="return-link beer-detail-back"
           to={returnTo}
           state={detailBackState(location.state)}
         >
@@ -213,7 +213,10 @@ export default function ExplorerBeerDetail() {
                   : "← Back to Beer Explorer"}
         </Link>
         {isExplorerDetail(returnTo) && (
-          <Link className="beer-detail-catalogue" to="/explore/beers">
+          <Link
+            className="return-link beer-detail-catalogue"
+            to="/explore/beers"
+          >
             Beer catalogue
           </Link>
         )}

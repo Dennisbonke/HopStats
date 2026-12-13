@@ -1,3 +1,5 @@
+import type { CheckinExportFreshness } from "../api/analytics";
+
 export type ReportingRange = { start: string; end: string };
 export type CalendarWeekStart = 0 | 6; // ISO weekday: Monday=0, Sunday=6.
 export type ActivityMetric = "total" | "discoveries" | "repeats";
@@ -86,6 +88,59 @@ export function activityLevel(value: number): 0 | 1 | 2 | 3 | 4 {
 
 export function isFutureDate(date: string, today: string): boolean {
   return date > today;
+}
+
+function localDateTime(value: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+    hourCycle: "h23",
+  }).formatToParts(value);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value;
+  return {
+    date: `${part("year")?.padStart(4, "0")}-${part("month")}-${part("day")}`,
+    midnight: (["hour", "minute", "second", "fractionalSecond"] as const).every(
+      (unit) => Number(part(unit)) === 0,
+    ),
+  };
+}
+
+export function localToday(timezone: string): string {
+  return localDateTime(new Date(), timezone).date;
+}
+
+export type CalendarCoverage =
+  "covered" | "incomplete" | "uncovered" | "unknown" | "future";
+
+export function calendarCoverage(
+  freshness: CheckinExportFreshness | null | undefined,
+  timezone: string,
+  today: string,
+): (date: string) => CalendarCoverage {
+  const exported = freshness?.export_generated_at;
+  const bound = freshness?.undated_export_upper_bound;
+  const cutoff = exported ? localDateTime(new Date(exported), timezone) : null;
+  const boundDate = bound
+    ? localDateTime(new Date(bound), timezone).date
+    : null;
+  // Date has millisecond precision, while import timestamps can carry microseconds.
+  const partwayThroughDay =
+    cutoff && (!cutoff.midnight || /\.\d{3}\d*[1-9]/.test(exported ?? ""));
+  return (date) => {
+    if (isFutureDate(date, today)) return "future";
+    if (cutoff && date < cutoff.date) return "covered";
+    if (cutoff && date === cutoff.date && partwayThroughDay)
+      return "incomplete";
+    if (boundDate && date <= boundDate) return "unknown";
+    return cutoff || boundDate ? "uncovered" : "unknown";
+  };
 }
 
 export function shiftCalendarDate(date: string, days: number): string {

@@ -1,6 +1,6 @@
 /* Plain prose links get the defaults. Component links can opt in explicitly. */
 :where(a:not([class], [role]), a.content-link):any-link {
-  text-decoration: underline;
+  text-decoration-line: underline;
   text-underline-offset: 0.16em;
 }
 
@@ -20,7 +20,29 @@
   color: var(--color-link-pressed);
 }
 
+:where(a:not([class], [role]), a.content-link):hover,
+.return-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+.return-link:any-link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--color-nav-inactive);
+  font-weight: 650;
+  text-decoration-line: underline;
+  text-underline-offset: 0.16em;
+  overflow-wrap: anywhere;
+}
+
+.return-link:hover,
+.return-link:active {
+  color: var(--color-text-primary);
+}
+
 :where(a:not([class], [role]), a.content-link):focus-visible,
+.return-link:focus-visible,
 .section-nav a:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;

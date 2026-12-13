@@ -35,16 +35,41 @@ class ImportService:
     def __init__(self, session_factory: Callable[[], Session] = SessionLocal):
         self.session_factory = session_factory
 
-    def import_checkins(self, user_id: int, filename: str, payload: bytes) -> ImportRun:
+    def import_checkins(
+        self,
+        user_id: int,
+        filename: str,
+        payload: bytes,
+        source_exported_at: datetime | None = None,
+    ) -> ImportRun:
         with import_lock(user_id, "checkins"):
-            return self._import_checkins(user_id, filename, payload)
+            return self._import_checkins(user_id, filename, payload, source_exported_at)
 
-    def _import_checkins(self, user_id: int, filename: str, payload: bytes) -> ImportRun:
+    def _import_checkins(
+        self, user_id: int, filename: str, payload: bytes, source_exported_at: datetime | None
+    ) -> ImportRun:
         run = self._start_run(user_id, "checkins", filename, payload)
         try:
+            if source_exported_at is not None:
+                if source_exported_at.utcoffset() is None:
+                    raise ExportTimeError("Export generation time must include a timezone.")
+                source_exported_at = source_exported_at.astimezone(UTC)
+                if _naive_utc(source_exported_at) > _naive_utc(run.started_at):
+                    raise ExportTimeError(
+                        "Export generation time cannot be later than import time."
+                    )
             parsed = self._parse(payload)
             if parsed.kind != "untappd_checkins_csv":
                 raise ImportValidationError("file is not an Untappd check-in CSV")
+            if source_exported_at is not None:
+                cutoff = _naive_utc(source_exported_at)
+                if any(
+                    isinstance(record, NormalizedCheckin) and record.occurred_at_utc > cutoff
+                    for record in parsed.records
+                ):
+                    raise ExportTimeError(
+                        "The export contains a check-in later than its supplied generation time."
+                    )
         except Exception as exc:
             return self._fail_run(run.id, exc, _issues(exc))
 
@@ -63,6 +88,7 @@ class ImportService:
                     totals_after = DashboardService(session).get_checkin_totals(user_id)
                     completed_run = session.get(ImportRun, run.id)
                     completed_run.status = "completed"
+                    completed_run.source_exported_at = source_exported_at
                     completed_run.completed_at = now_utc()
                     completed_run.inserted_count = inserted
                     completed_run.updated_count = updated
@@ -294,6 +320,8 @@ def _issues(error: Exception) -> tuple[ValidationIssue, ...]:
 
 
 def _error_code(error: Exception) -> str:
+    if isinstance(error, ExportTimeError):
+        return "invalid_export_time"
     if isinstance(error, UnsupportedSchemaError):
         return "unsupported_schema"
     if isinstance(error, SnapshotConfirmationRequired):
@@ -311,3 +339,7 @@ def _naive_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value
     return value.astimezone(UTC).replace(tzinfo=None)
+
+
+class ExportTimeError(ImportValidationError):
+    pass

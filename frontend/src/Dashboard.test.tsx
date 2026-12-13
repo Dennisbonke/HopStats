@@ -432,7 +432,9 @@ test("inventory and data health details are collapsed by default and preserve di
     ),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/These timestamps show when HopStats imported data/),
+    screen.getByText(
+      /Import times show when HopStats loaded the data\. Export times show when Untappd generated the files, when known\./,
+    ),
   ).toBeInTheDocument();
   expect(screen.getByText("1,200 rated check-ins")).toBeInTheDocument();
 });

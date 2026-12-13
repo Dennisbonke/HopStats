@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -58,6 +58,13 @@ class DrinkingTrendWeekdayHour(DrinkingTrendBucket):
     hour: int
 
 
+class CheckinExportFreshness(BaseModel):
+    export_generated_at: datetime | None
+    latest_imported_at: datetime | None
+    undated_export_upper_bound: datetime | None
+    latest_checkin_at: datetime | None
+
+
 class DrinkingTrendsResponse(BaseModel):
     start: date
     end: date
@@ -66,3 +73,4 @@ class DrinkingTrendsResponse(BaseModel):
     weekday: list[DrinkingTrendWeekday]
     hourly: list[DrinkingTrendHour]
     weekday_hour: list[DrinkingTrendWeekdayHour]
+    checkin_freshness: CheckinExportFreshness | None = None

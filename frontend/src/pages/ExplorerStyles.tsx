@@ -548,7 +548,7 @@ export default function ExplorerStyles() {
                           <td>
                             <div className="explorer-beer-name-cell">
                               <Link
-                                className="explorer-beer-link"
+                                className="content-link explorer-beer-link"
                                 to={styleDetailUrl(beer.id, location.search)}
                                 state={{
                                   explorerEntryKey: explorerEntryKey(

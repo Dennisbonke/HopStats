@@ -3,6 +3,8 @@ import {
   completionFixture,
   inventoryBeerFixture,
   longStyleName,
+  redditStyleSource,
+  sourceChecksum,
 } from "./style-completion-fixtures";
 import { stubStyles, test } from "./style-fixtures";
 
@@ -42,6 +44,27 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
   await expect(
     page.getByText("2 of 4 styles completed", { exact: true }),
   ).toBeVisible();
+  const provenance = page.locator("details.style-completion-provenance");
+  const disclosure = provenance.locator("summary");
+  await expect(provenance).not.toHaveAttribute("open");
+  await page.keyboard.press("Tab");
+  await disclosure.focus();
+  await expect(disclosure).toHaveCSS("outline-width", "3px");
+  await page.keyboard.press("Enter");
+  await expect(provenance).toHaveAttribute("open", "");
+  const redditLink = provenance.getByRole("link", {
+    name: "Reddit legacy styles announcement",
+  });
+  await expect(redditLink).toHaveAttribute("href", redditStyleSource);
+  await expect(redditLink).toHaveCSS("text-decoration-line", "underline");
+  const snapshot = provenance.getByText(sourceChecksum, { exact: false });
+  await expect(snapshot).toHaveCSS("overflow-wrap", "anywhere");
+  await expect(provenance.getByRole("link", { name: "Untappd" })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(321);
+  await disclosure.click();
+  await expect(redditLink).toBeHidden();
   const ales = page.getByRole("button", { name: /^Ales / });
   await expect(ales).toHaveAttribute("aria-expanded", "false");
   await ales.focus();
@@ -66,6 +89,11 @@ test("Style completion navigation, keyboard controls and narrow layout in both t
     .poll(async () => (await layout()).surface)
     .not.toBe(light.surface);
   expect((await layout()).overflow).toBeLessThanOrEqual(1);
+
+  await disclosure.click();
+  await expect(redditLink).toHaveCSS("color", "rgb(134, 197, 255)");
+  expect((await layout()).overflow).toBeLessThanOrEqual(1);
+  await disclosure.click();
 
   await page.getByLabel("Status", { exact: true }).selectOption("missing");
   await expect(page).toHaveURL(/status=missing/);

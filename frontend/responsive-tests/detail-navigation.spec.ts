@@ -100,19 +100,20 @@ for (const viewport of [
           .first()
           .evaluate((node) => getComputedStyle(node).outlineStyle),
       ).toBe("solid");
-      // Inspect the declarations rather than protected browser visited state.
+      // Inspect shared CSS rather than protected browser visited state.
+      await expect(links.first()).toHaveClass(/return-link/);
+      await expect(links.nth(1)).toHaveClass(/return-link/);
       expect(
-        await page.evaluate(
-          () =>
-            Array.from(document.styleSheets)
-              .flatMap((sheet) => Array.from(sheet.cssRules))
-              .filter(
-                (rule) =>
-                  rule.cssText.includes(".beer-detail-back:visited") ||
-                  rule.cssText.includes(".beer-detail-catalogue:visited"),
-              ).length,
+        await page.evaluate(() =>
+          Array.from(document.styleSheets)
+            .flatMap((sheet) => Array.from(sheet.cssRules))
+            .some(
+              (rule) =>
+                rule.cssText.includes(".return-link:any-link") &&
+                rule.cssText.includes("--color-nav-inactive"),
+            ),
         ),
-      ).toBe(2);
+      ).toBe(true);
       if (testInfo.project.name === "chromium")
         await page.screenshot({
           path: testInfo.outputPath(`${entity}-navigation.png`),

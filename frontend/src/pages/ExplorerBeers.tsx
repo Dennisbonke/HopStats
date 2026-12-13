@@ -421,7 +421,9 @@ export default function ExplorerBeers() {
       aria-labelledby="explore-beers-title"
     >
       {completionReturn?.split("?")[0] === STYLE_COMPLETION_PATH && (
-        <Link to={completionReturn}>← Back to style completion</Link>
+        <Link className="return-link" to={completionReturn}>
+          ← Back to style completion
+        </Link>
       )}
       <div className="section-heading explorer-catalogue-heading">
         <div>
@@ -660,7 +662,7 @@ export default function ExplorerBeers() {
                             <div className="explorer-beer-name-cell">
                               <BeerArtwork beer={beer} />
                               <Link
-                                className="explorer-beer-link"
+                                className="content-link explorer-beer-link"
                                 to={beerDetailUrl(beer.id, location.search)}
                                 state={{
                                   ...location.state,
