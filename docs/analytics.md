@@ -66,6 +66,56 @@ serializes the grouped results. Migration `010_checkin_analytics_indexes` adds
 user/time and user/beer/time/ID indexes. The query is synchronous and uses the
 existing SQLite database; no cache, job queue, or additional service is used.
 
+## Entity discovery (M11.1.3)
+
+The Analytics overview groups check-in activity, breweries and styles for the
+same effective reporting period returned by the Analytics API. The summary
+follows the displayed range when a chart is zoomed or its buckets are paged.
+Each brewery or style group provides three counts.
+
+| Metric | Population |
+| --- | --- |
+| Distinct | Stable brewery or observed style IDs on at least one of the account's check-ins in the period |
+| New | Encountered IDs whose earliest check-in in the account's imported history falls within the period |
+| Previously discovered | Encountered IDs whose earliest account check-in predates the period |
+
+The two discovery classes are disjoint and add up to the distinct count.
+Repeated visits to an entity first encountered in the period keep it in the new
+group. Multiple beers with the same brewery or observed style share one entity
+identity. Names are display metadata and can be shared by multiple IDs.
+
+Calendar dates include both local endpoints. HopStats uses Europe/Amsterdam for
+Analytics, converting the start and the day after the end to UTC boundaries.
+This preserves daylight-saving changes, including 23- and 25-hour days. All-time
+includes the API's effective full history, so every encountered entity is new
+and the previously discovered count is zero. Empty populations return zero.
+
+Rated and unrated check-ins contribute. A check-in with missing brewery or style
+metadata contributes to check-in activity and to any other dimension it has,
+with no synthetic identity for the missing dimension. Inventory-only records
+are outside these populations. Metadata corrections can change historical
+results because the query uses current account-visible imported beer metadata.
+Observed styles use their own IDs. The Style Completion catalogue continues to
+use its existing canonical identities, alias resolution and eligibility rules.
+
+`GET /api/v1/analytics/checkins` adds top-level `breweries` and `styles` objects
+with non-negative integer fields `distinct`, `new`, and
+`previously_discovered`. Its existing check-in summary and chart series retain
+their definitions. The overview reads all of them from a single deferred
+SQLite read transaction.
+
+Each positive count opens the corresponding Explorer with the effective period
+and discovery predicate. The server groups the account's check-ins by entity ID
+and uses the earliest timestamp to classify discovery. For a finite end, only
+events before the exclusive end are needed. The latest timestamp in that
+prefix determines whether the entity was encountered on or after the start.
+This same population query serves the overview counts and Explorer filters.
+Grouping by beer before joining its metadata lets SQLite use the existing
+covering account/beer/time index and reduces joins to one row per beer. The
+database returns aggregates or a paginated entity page. Extra Explorer filters operate on the
+grouped results and preserve the lifetime-first classification. No migration
+or discovery cache is required.
+
 ## Frontend interaction and limitations
 
 The filters refresh both charts and metrics with one shared request. The bar

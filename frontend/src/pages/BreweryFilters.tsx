@@ -1,3 +1,4 @@
+import { EntityPopulationFilters } from "./EntityPopulationFilters";
 import CountFilter from "./CountFilter";
 import { useRef, useState } from "react";
 import { fetchBreweryCountries } from "../api/explore";
@@ -119,6 +120,7 @@ export function BreweryFilterPanel({
   }
   return (
     <div className="explorer-filter-content">
+      <EntityPopulationFilters value={value} change={change} />
       <FilterSection title="Country" initialOpen>
         {() => (
           <Countries

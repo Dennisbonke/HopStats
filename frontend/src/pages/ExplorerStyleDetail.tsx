@@ -1,3 +1,4 @@
+import { DrilldownLink, useDrilldownScroll } from "../components/Drilldown";
 import { isExplorerDetail, STYLE_COMPLETION_PATH } from "../utils/explorer";
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect } from "react";
@@ -32,6 +33,7 @@ export default function ExplorerStyleDetail() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [styleId]);
+  useDrilldownScroll(Boolean(style));
   return (
     <section className="beer-detail" aria-label="Style details">
       <nav
@@ -92,26 +94,58 @@ export default function ExplorerStyleDetail() {
           </header>
           <section aria-label="Personal statistics">
             <dl className="beer-personal-stats">
-              {[
-                ["Unique beers", style.unique_beer_count],
-                ["Total check-ins", style.checkin_count],
-                ["Rated check-ins", style.rated_checkin_count],
+              {(
                 [
-                  "My average rating",
-                  personalRating(style.personal_average_rating),
-                ],
-                ["Distinct breweries", style.brewery_count],
-                [
-                  "Average ABV",
-                  style.average_abv === null
-                    ? "Not available"
-                    : `${style.average_abv.toFixed(2)}%`,
-                ],
-                ["Highest rating", personalRating(style.highest_rating)],
-                ["Lowest rating", personalRating(style.lowest_rating)],
-                ["First tried", checkinDate(style.first_checked_in_at)],
-                ["Last tried", checkinDate(style.last_checked_in_at)],
-              ].map(([label, value]) => (
+                  ["Unique beers", style.unique_beer_count],
+                  [
+                    "Total check-ins",
+                    <DrilldownLink
+                      count={style.checkin_count}
+                      accessibleName="Explore total check-ins"
+                      selection={{
+                        source: "style",
+                        metric: "checkins",
+                        range: "cumulative",
+                        label: "Total check-ins · lifetime",
+                        scope: { style_id: styleId },
+                      }}
+                    >
+                      {style.checkin_count}
+                    </DrilldownLink>,
+                  ],
+                  [
+                    "Rated check-ins",
+                    <DrilldownLink
+                      count={style.rated_checkin_count}
+                      accessibleName="Explore rated check-ins"
+                      selection={{
+                        source: "style",
+                        metric: "checkins",
+                        range: "cumulative",
+                        label: "Rated check-ins · lifetime",
+                        scope: { style_id: styleId, rating_min: "0" },
+                      }}
+                    >
+                      {style.rated_checkin_count}
+                    </DrilldownLink>,
+                  ],
+                  [
+                    "My average rating",
+                    personalRating(style.personal_average_rating),
+                  ],
+                  ["Distinct breweries", style.brewery_count],
+                  [
+                    "Average ABV",
+                    style.average_abv === null
+                      ? "Not available"
+                      : `${style.average_abv.toFixed(2)}%`,
+                  ],
+                  ["Highest rating", personalRating(style.highest_rating)],
+                  ["Lowest rating", personalRating(style.lowest_rating)],
+                  ["First tried", checkinDate(style.first_checked_in_at)],
+                  ["Last tried", checkinDate(style.last_checked_in_at)],
+                ] as const
+              ).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{value}</dd>
@@ -123,12 +157,20 @@ export default function ExplorerStyleDetail() {
             Average ABV is based on {style.known_abv_beer_count} distinct beers
             with known ABV.
           </p>
-          <Link
+          <DrilldownLink
+            count={style.unique_beer_count}
             className="ui-button ui-button--primary"
-            to={`/explore/beers?style_id=${style.id}`}
+            selection={{
+              source: "style",
+              destination: "beers",
+              metric: "beers",
+              label: "Unique beers · lifetime",
+              range: "cumulative",
+              scope: { style_id: styleId },
+            }}
           >
             Explore all {style.unique_beer_count} beers
-          </Link>
+          </DrilldownLink>
           <div className="beer-detail-columns brewery-detail-sections">
             <BreweryRatingChart buckets={style.rating_distribution} />
             <section>

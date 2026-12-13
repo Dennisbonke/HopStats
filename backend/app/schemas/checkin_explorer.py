@@ -1,12 +1,11 @@
 import re
-from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .explore import ExploreBeerResponse, ExploreCheckinResponse, ExploreEntity, StyleFilterId
+from .reporting_period import ReportingPeriod
 
 Activity = Literal["all", "discoveries", "repeats"]
 CheckinSort = Literal["newest", "oldest", "rating_desc", "rating_asc"]
@@ -16,15 +15,12 @@ ABV = Annotated[Decimal, Field(ge=0, le=999.99, multiple_of=Decimal("0.01"), all
 ImportedValue = Annotated[str, Field(min_length=1, max_length=100)]
 
 
-class CheckinScope(BaseModel):
+class CheckinScope(ReportingPeriod):
     """Predicates over the authenticated account's individual check-ins."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     search: str = Field(default="", max_length=200)
-    start: date | None = None
-    end: date | None = None
-    timezone: str = Field(default="Europe/Amsterdam", max_length=100)
     weekday: int | None = Field(default=None, ge=0, le=6)
     hour: int | None = Field(default=None, ge=0, le=23)
     start_at: AwareDatetime | None = None
@@ -63,13 +59,6 @@ class CheckinScope(BaseModel):
             raise ValueError("Use a whole number")
         return value
 
-    @field_validator("start", "end", mode="before")
-    @classmethod
-    def calendar_day(cls, value):
-        if isinstance(value, str) and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-            raise ValueError("Use YYYY-MM-DD for calendar dates")
-        return value
-
     @field_validator("start_at", "end_before", mode="before")
     @classmethod
     def timestamp(cls, value):
@@ -81,26 +70,13 @@ class CheckinScope(BaseModel):
             raise ValueError("Use ISO timestamps with an explicit UTC offset")
         return value
 
-    @field_validator("timezone")
-    @classmethod
-    def timezone_exists(cls, value):
-        try:
-            ZoneInfo(value)
-        except (ValueError, ZoneInfoNotFoundError):
-            raise ValueError("Use a valid IANA timezone") from None
-        return value
-
     @model_validator(mode="after")
     def consistent_filters(self):
-        if any(day is not None and not 2 <= day.year <= 9998 for day in (self.start, self.end)):
-            raise ValueError("Calendar dates must be between years 0002 and 9998")
         if any(
             moment is not None and not 2 <= moment.year <= 9998
             for moment in (self.start_at, self.end_before)
         ):
             raise ValueError("Timestamp years must be between 0002 and 9998")
-        if self.start and self.end and self.start > self.end:
-            raise ValueError("Start date must be on or before end date")
         if (self.start or self.end) and (self.start_at or self.end_before):
             raise ValueError("Choose either calendar dates or timestamp boundaries")
         if self.start_at and self.end_before and self.start_at >= self.end_before:

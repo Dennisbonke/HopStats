@@ -1107,3 +1107,8 @@
 .style-top-beer-name small {
   color: var(--color-text-secondary);
 }
+
+.explorer-catalogue .checkin-origin {
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}

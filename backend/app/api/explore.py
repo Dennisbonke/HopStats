@@ -149,12 +149,27 @@ def beer_checkins(
     return ExploreService(session).checkins(user.id, beer_id, **filters.model_dump())
 
 
+def _validate_entity_params(request: Request) -> None:
+    params = request.query_params
+    population_keys = ("start", "end", "timezone", "discovery")
+    if not any(key in params for key in population_keys):
+        return
+    if len(request.scope["query_string"]) > 8000 or any(
+        len(params.getlist(key)) > 1 for key in population_keys
+    ):
+        raise HTTPException(
+            status_code=422, detail="Entity period filters must be bounded and unique"
+        )
+
+
 @router.get("/breweries", response_model=ExploreBreweryListResponse)
 def breweries(
+    request: Request,
     session: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     filters: Annotated[ExploreBreweryQuery, Query()],
 ):
+    _validate_entity_params(request)
     return BreweryExplorer(session).catalogue(user.id, **filters.model_dump())
 
 
@@ -180,10 +195,12 @@ def brewery_detail(
 
 @router.get("/styles", response_model=ExploreStyleListResponse)
 def styles(
+    request: Request,
     session: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
     filters: Annotated[ExploreStyleQuery, Query()],
 ):
+    _validate_entity_params(request)
     return StyleExplorer(session).catalogue(user.id, **filters.model_dump())
 
 

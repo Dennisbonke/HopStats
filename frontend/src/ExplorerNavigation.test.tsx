@@ -1,3 +1,6 @@
+import { DrilldownLink } from "./components/Drilldown";
+import ExplorerCheckins from "./pages/ExplorerCheckins";
+import { drilldownLink } from "./utils/checkinDrilldown";
 import {
   cleanup,
   fireEvent,
@@ -6,7 +9,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import ExplorerStyles from "./pages/ExplorerStyles";
 import ExplorerBeers from "./pages/ExplorerBeers";
@@ -268,3 +277,122 @@ test.each([
   );
   expect(destination).toBe("/explore/beers");
 });
+
+test("returns from Check-in Explorer through a brewery detail to the original Analytics population", async () => {
+  const analytics =
+    "/analytics?period=custom&start=2026-03-29&end=2026-03-30&granularity=day&selection=bucket";
+  const descriptor = {
+    source: "analytics",
+    destination: "breweries",
+    metric: "breweries",
+    label: "New breweries",
+    range: "period",
+    scope: { start: "2026-03-29", end: "2026-03-30", discovery: "new" },
+  } as const;
+  const catalogue = drilldownLink({ ...descriptor, returnTo: analytics });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        view: "checkins",
+        items: [],
+        total: 0,
+        total_pages: 0,
+        page: 1,
+        page_size: 25,
+        summary: {
+          total_checkins: 0,
+          distinct_beers: 0,
+          rated_checkins: 0,
+          average_rating: null,
+        },
+      }),
+    })),
+  );
+  render(
+    <MemoryRouter initialEntries={[analytics]}>
+      <Routes>
+        <Route path="/explore/breweries" element={<ExplorerBreweries />} />
+        <Route
+          path="/explore/breweries/:breweryId"
+          element={<ExplorerBreweryDetail />}
+        />
+        <Route path="/explore/checkins" element={<ExplorerCheckins />} />
+        <Route
+          path="/analytics"
+          element={
+            <>
+              <h1>Analytics overview</h1>
+              <DrilldownLink selection={descriptor} count={1}>
+                New breweries
+              </DrilldownLink>
+            </>
+          }
+        />
+      </Routes>
+      <State />
+      <HistoryButtons />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("link", { name: "New breweries" }));
+  expect(
+    await screen.findByText("Original selection · New breweries"),
+  ).toBeVisible();
+  expect(screen.queryByText(/Current filters differ/)).not.toBeInTheDocument();
+  fireEvent.click(
+    (await screen.findAllByRole("link", { name: brewery.name }))[0],
+  );
+  const checkins = await screen.findByRole("link", {
+    name: "Explore total check-ins",
+  });
+  fireEvent.click(checkins);
+  const detail = await screen.findByRole("link", {
+    name: /Back to brewery detail/,
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+  await screen.findByRole("heading", { name: brewery.name, level: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+  expect(
+    await screen.findByRole("link", { name: /Back to brewery detail/ }),
+  ).toHaveAttribute("href", detail.getAttribute("href"));
+  fireEvent.click(screen.getByRole("link", { name: /Back to brewery detail/ }));
+  const back = await screen.findByRole("link", { name: /Back to breweries/ });
+  expect(back).toHaveAttribute("href", catalogue);
+  fireEvent.click(back);
+  const overview = await screen.findByRole("link", {
+    name: /Back to Analytics/,
+  });
+  expect(overview).toHaveAttribute("href", analytics);
+  expect(screen.getByLabelText("Discovery")).toHaveValue("new");
+  fireEvent.click(overview);
+  expect(
+    await screen.findByRole("heading", { name: "Analytics overview" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("navigation state")).toHaveTextContent(
+    /"drilldownRestoredKey":"[^"]+"/,
+  );
+});
+
+function HistoryButtons() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button
+        onClick={() => {
+          void navigate(-1);
+        }}
+      >
+        Browser back
+      </button>
+      <button
+        onClick={() => {
+          void navigate(1);
+        }}
+      >
+        Browser forward
+      </button>
+    </>
+  );
+}

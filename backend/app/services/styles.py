@@ -7,12 +7,14 @@ from math import ceil
 from fastapi import HTTPException
 from sqlalchemy import Integer, String, asc, cast, desc, func, or_, select
 
+from ..db import begin_sqlite_transaction
 from ..models import Beer, BeerStyle, Brewery, Checkin
 from ..schemas.explore import (
     ExploreStyleDetailResponse,
     ExploreStyleListResponse,
     ExploreStyleResponse,
 )
+from .entity_population import matching_entity_ids
 from .explore import ExploreService, _literal_search, _utc_boundary
 
 
@@ -84,10 +86,26 @@ class StyleExplorer:
             ),
         )
 
-    def catalogue(self, user_id, **filters):
+    def catalogue(
+        self,
+        user_id,
+        *,
+        start=None,
+        end=None,
+        timezone="Europe/Amsterdam",
+        discovery="all",
+        **filters,
+    ):
+        begin_sqlite_transaction(self.session)
         scoped = self.query(user_id).subquery()
         query = select(scoped)
         stats = scoped.c
+        if start or end or discovery != "all":
+            query = query.where(
+                stats.id.in_(
+                    matching_entity_ids(user_id, Beer.style_id, start, end, timezone, discovery)
+                )
+            )
         value = (filters.get("search") or "").strip()
         if value:
             query = query.where(

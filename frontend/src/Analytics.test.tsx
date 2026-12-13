@@ -35,6 +35,8 @@ const sample = {
     repeat_checkins: 1,
     distinct_beers: 2,
   },
+  breweries: { distinct: 2, new: 1, previously_discovered: 1 },
+  styles: { distinct: 3, new: 1, previously_discovered: 2 },
   cumulative_baseline_checkins: 4,
   cumulative_baseline_discoveries: 3,
   buckets: [
@@ -178,10 +180,66 @@ test("loads one shared aggregate, renders summary, and preserves URL filters", a
   expect(screen.getByLabelText("Current query")).toHaveTextContent(
     "period=custom",
   );
+  for (const [kind, counts] of [
+    ["breweries", [2, 1, 1]],
+    ["styles", [3, 1, 2]],
+  ] as const) {
+    for (const [i, label, discovery] of [
+      [0, "Distinct", "all"],
+      [1, "New", "new"],
+      [2, "Previously discovered", "previous"],
+    ] as const) {
+      const row = screen.getByRole("link", { name: `${label} ${kind}` });
+      const url = new URL(
+        row.getAttribute("href") ?? "",
+        window.location.origin,
+      );
+      expect(url.pathname).toBe(`/explore/${kind}`);
+      expect(url.searchParams.get("start")).toBe("2026-01-01");
+      expect(url.searchParams.get("end")).toBe("2026-01-02");
+      expect(url.searchParams.get("timezone")).toBe("Europe/Amsterdam");
+      expect(url.searchParams.get("discovery")).toBe(discovery);
+      expect(url.searchParams.get("from")).toContain("granularity=day");
+      expect(row.closest("dt")?.nextElementSibling).toHaveTextContent(
+        String(counts[i]),
+      );
+    }
+  }
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   expect(fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0])).toContain(
     "granularity=day",
   );
+  vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+    Response.json({
+      ...sample,
+      start: "2026-01-02",
+      buckets: sample.buckets.slice(1),
+      summary: {
+        total_checkins: 1,
+        new_discoveries: 1,
+        repeat_checkins: 0,
+        distinct_beers: 1,
+      },
+      breweries: { distinct: 1, new: 0, previously_discovered: 1 },
+      styles: { distinct: 1, new: 1, previously_discovered: 0 },
+    }),
+  );
+  fireEvent.change(screen.getByLabelText("Start date"), {
+    target: { value: "2026-01-02" },
+  });
+  await waitFor(() => {
+    const link = screen.getByRole("link", {
+      name: "Previously discovered breweries",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      expect.stringContaining("start=2026-01-02"),
+    );
+  });
+  expect(
+    screen.queryByRole("link", { name: "New breweries" }),
+  ).not.toBeInTheDocument();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(2);
 });
 
 test("layout diagnostics are opt-in and available with debugLayout=1", async () => {
@@ -347,7 +405,11 @@ test("drills from both charts through shared annual, monthly, and daily views", 
     "2025",
   );
   fireEvent.click(screen.getByRole("button", { name: "Open Mar 2025" }));
-  expect(await screen.findByText("3")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      within(screen.getByLabelText("Check-in summary")).getByText("3"),
+    ).toBeInTheDocument(),
+  );
   expect(screen.getByLabelText("Analytics drilldown")).toHaveTextContent(
     "March",
   );
@@ -695,9 +757,16 @@ test("ignores out-of-order responses and stale loading/error handlers", async ()
   const latest = {
     ...sample,
     summary: { ...sample.summary, total_checkins: 99 },
+    styles: { distinct: 867, new: 0, previously_discovered: 867 },
   };
   pending[2].resolve({ ok: true, json: async () => latest });
   expect(await screen.findByText("99")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Styles" })).toHaveTextContent(
+    "867",
+  );
+  expect(
+    screen.queryByRole("link", { name: "New styles" }),
+  ).not.toBeInTheDocument();
 
   // A stale request failure must not replace the successful newest response.
   pending[1].reject(new Error("stale request failure"));
@@ -2464,3 +2533,38 @@ test.each([
     expect(anchorParams().get("start")).toBe("2026-01-01");
   },
 );
+
+test("shows six zero entity counts for empty all-time history without active links", async () => {
+  const empty = { distinct: 0, new: 0, previously_discovered: 0 };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...sample,
+        start: null,
+        end: null,
+        buckets: [],
+        breweries: empty,
+        styles: empty,
+        summary: {
+          total_checkins: 0,
+          new_discoveries: 0,
+          repeat_checkins: 0,
+          distinct_beers: 0,
+        },
+      }),
+    }),
+  );
+  renderAnalytics("/analytics?period=all");
+  for (const name of ["Breweries", "Styles"]) {
+    const group = await screen.findByRole("region", { name });
+    expect(within(group).getAllByText("0")).toHaveLength(3);
+    expect(within(group).queryByRole("link")).not.toBeInTheDocument();
+  }
+  // All-time resolves its bounds before publishing the loaded overview.
+  expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  for (const [input] of vi.mocked(globalThis.fetch).mock.calls) {
+    expect(fetchInputUrl(input)).toMatch(/^\/api\/v1\/analytics\/checkins\?/);
+  }
+});

@@ -1,3 +1,4 @@
+import { DrilldownLink, useDrilldownScroll } from "../components/Drilldown";
 import { isExplorerDetail } from "../utils/explorer";
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect } from "react";
@@ -36,6 +37,7 @@ export default function ExplorerBreweryDetail() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [breweryId]);
+  useDrilldownScroll(Boolean(brewery));
   return (
     <section className="beer-detail" aria-label="Brewery details">
       <nav
@@ -102,20 +104,52 @@ export default function ExplorerBreweryDetail() {
           </header>
           <section aria-label="Personal statistics">
             <dl className="beer-personal-stats">
-              {[
-                ["Unique beers", brewery.unique_beer_count],
-                ["Total check-ins", brewery.checkin_count],
-                ["Rated check-ins", brewery.rated_checkin_count],
+              {(
                 [
-                  "My average rating",
-                  personalRating(brewery.personal_average_rating),
-                ],
-                ["Styles tried", brewery.style_count],
-                ["Highest rating", personalRating(brewery.highest_rating)],
-                ["Lowest rating", personalRating(brewery.lowest_rating)],
-                ["First tried", checkinDate(brewery.first_checked_in_at)],
-                ["Last tried", checkinDate(brewery.last_checked_in_at)],
-              ].map(([label, value]) => (
+                  ["Unique beers", brewery.unique_beer_count],
+                  [
+                    "Total check-ins",
+                    <DrilldownLink
+                      count={brewery.checkin_count}
+                      accessibleName="Explore total check-ins"
+                      selection={{
+                        source: "brewery",
+                        metric: "checkins",
+                        range: "cumulative",
+                        label: "Total check-ins · lifetime",
+                        scope: { brewery_id: breweryId },
+                      }}
+                    >
+                      {brewery.checkin_count}
+                    </DrilldownLink>,
+                  ],
+                  [
+                    "Rated check-ins",
+                    <DrilldownLink
+                      count={brewery.rated_checkin_count}
+                      accessibleName="Explore rated check-ins"
+                      selection={{
+                        source: "brewery",
+                        metric: "checkins",
+                        range: "cumulative",
+                        label: "Rated check-ins · lifetime",
+                        scope: { brewery_id: breweryId, rating_min: "0" },
+                      }}
+                    >
+                      {brewery.rated_checkin_count}
+                    </DrilldownLink>,
+                  ],
+                  [
+                    "My average rating",
+                    personalRating(brewery.personal_average_rating),
+                  ],
+                  ["Styles tried", brewery.style_count],
+                  ["Highest rating", personalRating(brewery.highest_rating)],
+                  ["Lowest rating", personalRating(brewery.lowest_rating)],
+                  ["First tried", checkinDate(brewery.first_checked_in_at)],
+                  ["Last tried", checkinDate(brewery.last_checked_in_at)],
+                ] as const
+              ).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{value}</dd>
@@ -123,12 +157,20 @@ export default function ExplorerBreweryDetail() {
               ))}
             </dl>
           </section>
-          <Link
+          <DrilldownLink
+            count={brewery.unique_beer_count}
             className="ui-button ui-button--primary"
-            to={`/explore/beers?brewery_id=${brewery.id}`}
+            selection={{
+              source: "brewery",
+              destination: "beers",
+              metric: "beers",
+              label: "Unique beers · lifetime",
+              range: "cumulative",
+              scope: { brewery_id: breweryId },
+            }}
           >
             Explore all {brewery.unique_beer_count} beers
-          </Link>
+          </DrilldownLink>
           <div className="beer-detail-columns brewery-detail-sections">
             <BreweryRatingChart buckets={brewery.rating_distribution} />
             <section>

@@ -1,3 +1,14 @@
+import { DrilldownOrigin } from "../components/Drilldown";
+import {
+  cataloguePopulationModified,
+  readDrilldown,
+} from "../utils/checkinDrilldown";
+import {
+  discoveryLabels,
+  emptyEntityFilters,
+  readEntityScope,
+  validDiscovery,
+} from "../utils/entityPopulation";
 import { asRecord } from "../utils/unknown";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
@@ -84,7 +95,10 @@ function BreweryCard({ beer }: { beer: ExploreBrewery }) {
     <Link
       className="ui-card ui-card--standard explorer-beer-card"
       to={breweryDetailUrl(beer.id, location.search)}
-      state={{ explorerEntryKey: explorerEntryKey(location.key) }}
+      state={{
+        ...asRecord(location.state),
+        explorerEntryKey: explorerEntryKey(location.key),
+      }}
       onClick={() =>
         saveExplorerScroll(
           explorerEntryKey(location.key),
@@ -134,6 +148,12 @@ export default function ExplorerBreweries() {
   const page = selectedPage(searchParams.get("page"));
   const urlStateKey = searchParams.toString();
   const filters = readFilters(searchParams);
+  const invalidPeriod = readEntityScope(searchParams) === null;
+  const drilldown = readDrilldown(searchParams, "breweries");
+  const currentPopulation = new URLSearchParams(
+    querySearch.trim() ? { search: querySearch.trim() } : {},
+  );
+  writeFilters(currentPopulation, filters);
   const pendingParams = useRef(searchParams);
   pendingParams.current = searchParams;
   const pageSize = Math.min(
@@ -162,9 +182,12 @@ export default function ExplorerBreweries() {
   useEffect(() => setSearchDraft(querySearch), [querySearch]);
 
   useEffect(() => {
+    if (invalidPeriod) return;
+    const controller = new AbortController();
     const generation = ++requestGeneration.current;
     const requestedUrlState = urlStateKey;
     const isCurrentRequest = () =>
+      !controller.signal.aborted &&
       generation === requestGeneration.current &&
       latestUrlState.current === requestedUrlState;
     const params = new URLSearchParams({
@@ -176,7 +199,7 @@ export default function ExplorerBreweries() {
     writeFilters(params, readFilters(new URLSearchParams(requestedUrlState)));
     setLoading(true);
     setErrorKey(null);
-    fetchExploreBreweries(params)
+    fetchExploreBreweries(params, controller.signal)
       .then((result) => {
         if (!isCurrentRequest()) return;
         const normalizedPage =
@@ -195,7 +218,7 @@ export default function ExplorerBreweries() {
               nextParams.set("page", String(normalizedPage));
               return nextParams;
             },
-            { replace: true },
+            { replace: true, state: location.state },
           );
           return;
         }
@@ -208,7 +231,10 @@ export default function ExplorerBreweries() {
       .finally(() => {
         if (isCurrentRequest()) setLoading(false);
       });
+    return () => controller.abort();
   }, [
+    invalidPeriod,
+    location.state,
     page,
     pageSize,
     querySearch,
@@ -245,8 +271,9 @@ export default function ExplorerBreweries() {
     location.state,
     navigationType,
   ]);
-  const currentError = errorKey === urlStateKey;
-  const showLoading = loading || (!currentData && !currentError);
+  const currentError = invalidPeriod || errorKey === urlStateKey;
+  const showLoading =
+    !invalidPeriod && (loading || (!currentData && !currentError));
 
   function updateUrl(search: string, nextSort: ExploreSort, nextPage: number) {
     const params = new URLSearchParams(pendingParams.current);
@@ -257,7 +284,7 @@ export default function ExplorerBreweries() {
     if (nextSort !== DEFAULT_SORT) params.set("sort", nextSort);
     if (nextPage > 1) params.set("page", String(nextPage));
     pendingParams.current = params;
-    setSearchParams(params);
+    setSearchParams(params, { state: location.state });
   }
 
   function applyFilters(next: Filters, replace = false) {
@@ -270,11 +297,11 @@ export default function ExplorerBreweries() {
         else merged[key] = next[key];
       }
     }
-    if (sameFilters(latest, merged)) return;
+    if (!invalidPeriod && sameFilters(latest, merged)) return;
     writeFilters(params, merged);
     params.delete("page");
     pendingParams.current = params;
-    setSearchParams(params);
+    setSearchParams(params, { state: location.state });
   }
   function clearFilters() {
     setFilterResetKey((key) => key + 1);
@@ -316,6 +343,17 @@ export default function ExplorerBreweries() {
       });
   }
 
+  if (filters.start || filters.end || filters.timezone || filters.discovery) {
+    const discovery = validDiscovery(filters.discovery)
+      ? discoveryLabels[filters.discovery]
+      : discoveryLabels.all;
+    chips.push({
+      key: "reporting-period",
+      label: `${discovery} · ${filters.start || "Any start"}–${filters.end || "Any end"} · ${filters.timezone || "Europe/Amsterdam"}`,
+      remove: () => applyFilters({ ...filters, ...emptyEntityFilters() }),
+    });
+  }
+
   function submitSearch(event: FormEvent) {
     event.preventDefault();
     updateUrl(searchDraft, sort, 1);
@@ -326,10 +364,24 @@ export default function ExplorerBreweries() {
       className="explorer-catalogue"
       aria-labelledby="explore-breweries-title"
     >
+      <DrilldownOrigin
+        drilldown={drilldown}
+        modified={
+          invalidPeriod && drilldown?.original
+            ? true
+            : cataloguePopulationModified(
+                drilldown?.original ?? null,
+                currentPopulation,
+              )
+        }
+      />
       <div className="section-heading explorer-catalogue-heading">
         <div>
           <h3 id="explore-breweries-title">Breweries</h3>
-          <p>Breweries you have explored, with your personal history.</p>
+          <p>
+            Breweries you have explored, with lifetime statistics for each
+            result.
+          </p>
         </div>
         {currentData && !showLoading && !currentError && (
           <span>{currentData.total.toLocaleString()} breweries</span>
@@ -437,7 +489,15 @@ export default function ExplorerBreweries() {
               Loading breweries…
             </div>
           )}
-          {currentError && !showLoading && (
+          {invalidPeriod && (
+            <div className="explorer-state" role="alert">
+              Invalid reporting period filters.{" "}
+              <Button type="button" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </div>
+          )}
+          {currentError && !invalidPeriod && !showLoading && (
             <div className="explorer-state error-state" role="alert">
               <strong>Brewery catalogue is temporarily unavailable.</strong>
               <p>Check the backend connection and try again.</p>
@@ -495,7 +555,7 @@ export default function ExplorerBreweries() {
                       params.delete("search");
                       params.delete("page");
                       setFilterResetKey((key) => key + 1);
-                      setSearchParams(params);
+                      setSearchParams(params, { state: location.state });
                     }}
                   >
                     Clear search and filters
@@ -566,6 +626,7 @@ export default function ExplorerBreweries() {
                                 className="content-link explorer-beer-link"
                                 to={breweryDetailUrl(beer.id, location.search)}
                                 state={{
+                                  ...asRecord(location.state),
                                   explorerEntryKey: explorerEntryKey(
                                     location.key,
                                   ),

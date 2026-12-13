@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AnalyticsBucket(BaseModel):
@@ -14,6 +14,12 @@ class AnalyticsBucket(BaseModel):
     total_checkins: int
     cumulative_checkins: int
     cumulative_discoveries: int
+
+
+class EntityDiscoverySummary(BaseModel):
+    distinct: int = Field(default=0, ge=0)
+    new: int = Field(default=0, ge=0)
+    previously_discovered: int = Field(default=0, ge=0)
 
 
 class AnalyticsSummary(BaseModel):
@@ -32,6 +38,8 @@ class CheckinAnalyticsResponse(BaseModel):
     cumulative_baseline_checkins: int
     cumulative_baseline_discoveries: int
     buckets: list[AnalyticsBucket]
+    breweries: EntityDiscoverySummary = Field(default_factory=EntityDiscoverySummary)
+    styles: EntityDiscoverySummary = Field(default_factory=EntityDiscoverySummary)
 
 
 class DrinkingTrendBucket(BaseModel):

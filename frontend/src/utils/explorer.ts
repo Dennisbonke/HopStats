@@ -184,11 +184,16 @@ export function saveExplorerScroll(
   entryKey: string,
   search: string,
   catalogue = "/explore/beers",
+  alternateUrl?: string,
 ) {
   try {
     sessionStorage.setItem(
       `explorer-entry:${entryKey}`,
-      JSON.stringify({ url: `${catalogue}${search}`, y: window.scrollY }),
+      JSON.stringify({
+        url: `${catalogue}${search}`,
+        alternateUrl,
+        y: window.scrollY,
+      }),
     );
     window.history.replaceState(
       { ...asRecord(window.history.state), hopstatsExplorerSavedKey: entryKey },
@@ -210,7 +215,8 @@ export function readExplorerScroll(
         sessionStorage.getItem(`explorer-entry:${entryKey}`) ?? "null",
       ),
     );
-    return saved?.url === `${catalogue}${search}` &&
+    return (saved?.url === `${catalogue}${search}` ||
+      saved?.alternateUrl === `${catalogue}${search}`) &&
       typeof saved.y === "number" &&
       Number.isFinite(saved.y) &&
       saved.y >= 0
