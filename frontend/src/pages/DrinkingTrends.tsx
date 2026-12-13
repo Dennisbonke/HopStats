@@ -659,26 +659,26 @@ function DistributionChart({
           </ResponsiveContainer>
         </div>
       </div>
-      <div
-        className={
-          isHourly
-            ? "bucket-actions analytics-point-options bucket-actions--hours"
-            : "bucket-actions"
-        }
-        role="group"
-        aria-label={`Select a point in ${title}`}
-      >
-        {data.map((row) => (
-          <Button
-            key={row.id}
-            variant="secondary"
-            aria-label={`Select ${pointLabel(row)}`}
-            aria-pressed={selected === row.id}
-            onClick={() => onSelect(row.id)}
-          >
-            {row.axisLabel ?? row.label}
-          </Button>
-        ))}
+      <div className={isHourly ? "analytics-point-options" : undefined}>
+        <div
+          className={
+            isHourly ? "bucket-actions bucket-actions--hours" : "bucket-actions"
+          }
+          role="group"
+          aria-label={`Select a point in ${title}`}
+        >
+          {data.map((row) => (
+            <Button
+              key={row.id}
+              variant="secondary"
+              aria-label={`Select ${pointLabel(row)}`}
+              aria-pressed={selected === row.id}
+              onClick={() => onSelect(row.id)}
+            >
+              {row.axisLabel ?? row.label}
+            </Button>
+          ))}
+        </div>
       </div>
       {selectedRow && (
         <AnalyticsSelectionSummary

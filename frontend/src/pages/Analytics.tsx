@@ -1567,27 +1567,31 @@ export default function Analytics() {
                           </ResponsiveContainer>
                         </div>
                       </div>
-                      <div
-                        className={`bucket-actions analytics-point-options${lineData.some((bucket) => bucket.label.length > 10) ? " bucket-actions--long-labels" : ""}`}
-                        role="group"
-                        aria-label="Select a check-in trend bucket"
-                      >
-                        {lineData.map((bucket) => (
-                          <Button
-                            key={bucket.key}
-                            variant="secondary"
-                            aria-label={`Select ${bucket.label}`}
-                            aria-pressed={overviewSelection?.key === bucket.key}
-                            onClick={() =>
-                              chooseSelection({
-                                chart: mode,
-                                bucket: bucket.key,
-                              })
-                            }
-                          >
-                            {bucket.label}
-                          </Button>
-                        ))}
+                      <div className="analytics-point-options">
+                        <div
+                          className={`bucket-actions${lineData.some((bucket) => bucket.label.length > 10) ? " bucket-actions--long-labels" : ""}`}
+                          role="group"
+                          aria-label="Select a check-in trend bucket"
+                        >
+                          {lineData.map((bucket) => (
+                            <Button
+                              key={bucket.key}
+                              variant="secondary"
+                              aria-label={`Select ${bucket.label}`}
+                              aria-pressed={
+                                overviewSelection?.key === bucket.key
+                              }
+                              onClick={() =>
+                                chooseSelection({
+                                  chart: mode,
+                                  bucket: bucket.key,
+                                })
+                              }
+                            >
+                              {bucket.label}
+                            </Button>
+                          ))}
+                        </div>
                       </div>
                       {overviewSelection && (
                         <AnalyticsSelectionSummary

@@ -848,9 +848,13 @@
   grid-template-columns: repeat(auto-fit, minmax(3.2rem, 1fr));
 }
 
+/* Keep equal-height grid tracks free to size to their labels inside the scroller. */
 .analytics-page .analytics-point-options {
   max-block-size: 10rem;
   overflow-y: auto;
   padding-inline: 0.25rem;
+}
+
+.analytics-page .analytics-point-options .bucket-actions {
   padding-block: 0.35rem;
 }
