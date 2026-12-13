@@ -162,3 +162,75 @@ for (const viewport of [
     expect(apiErrors).toEqual([]);
   });
 }
+
+test("a fresh check-in drilldown document returns to the brewery's filtered Beer Explorer", async ({
+  page,
+  apiErrors,
+}) => {
+  await stubStyles(page);
+  await page.route(/\/api\/v1\/explore\/checkins\?/, (route) => {
+    const filters = new URL(route.request().url()).searchParams;
+    expect(filters.get("beer_id")).toBe(String(styledBeer.id));
+    expect(filters.get("rating_min")).toBe("0");
+    const items = styledBeer.rating_history.map((checkin) => ({
+      ...checkin,
+      beer: styledBeer,
+      comment: null,
+      photo_url: null,
+      serving_type: null,
+      purchase_venue: null,
+      venue: null,
+      untappd_url: null,
+    }));
+    return route.fulfill({
+      json: {
+        view: "checkins",
+        items,
+        page: 1,
+        page_size: 25,
+        total: items.length,
+        total_pages: 1,
+        summary: {
+          total_checkins: items.length,
+          distinct_beers: 1,
+          rated_checkins: items.length,
+          average_rating: styledBeer.personal_average_rating,
+        },
+      },
+    });
+  });
+  await page.goto(`/explore/breweries/${brewery.id}`);
+  await page.getByRole("link", { name: /Explore all .* beers/ }).click();
+  await page.getByLabel("Sort beers").selectOption("name_asc");
+  await expect(page).toHaveURL(/[?&]sort=name_asc(?:&|$)/);
+  const catalogue = new URL(page.url());
+  await expect(
+    page.getByRole("link", { name: /Back to brewery detail/ }),
+  ).toBeVisible();
+  expect(catalogue.searchParams.get("brewery_id")).toBe(String(brewery.id));
+  expect(catalogue.searchParams.get("sort")).toBe("name_asc");
+  await page.getByRole("link", { name: styledBeer.name }).click();
+  const href = await page
+    .getByRole("link", { name: "Explore rated check-ins" })
+    .getAttribute("href");
+  expect(href).toMatch(/beer_id=1&rating_min=0/);
+  // A fresh document has the URL and no inherited React Router state.
+  await page.goto(href ?? "");
+  await expect(
+    page.getByText(
+      "Original cumulative selection · Rated check-ins · lifetime",
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Matching check-ins" })
+      .getByRole("listitem"),
+  ).toHaveCount(styledBeer.rated_checkin_count);
+  await page.getByRole("link", { name: /Back to beer detail/ }).click();
+  await page.getByRole("link", { name: /Back to Beer Explorer/ }).click();
+  await expect(page).toHaveURL(catalogue.href);
+  await expect(page.getByRole("link", { name: styledBeer.name })).toBeVisible();
+  await page.getByRole("link", { name: /Back to brewery detail/ }).click();
+  await expect(page).toHaveURL(`/explore/breweries/${brewery.id}`);
+  expect(apiErrors).toEqual([]);
+});

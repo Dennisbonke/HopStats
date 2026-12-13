@@ -19,6 +19,7 @@ import {
   readExplorerSavedKey,
   readExplorerScroll,
   saveExplorerScroll,
+  uniqueReturnParam,
 } from "../utils/explorer";
 import { asArray, asRecord } from "../utils/unknown";
 
@@ -45,8 +46,8 @@ export function DrilldownLink({
     selection.source === "brewery" ||
     selection.source === "style"
   ) {
-    const immediate = params.get("returnTo");
-    const parent = params.get("catalogueReturn") ?? immediate;
+    const immediate = uniqueReturnParam(params, "returnTo");
+    const parent = uniqueReturnParam(params, "catalogueReturn") ?? immediate;
     params.delete("returnTo");
     params.delete("catalogueReturn");
     const fallback = parent && safeDrilldownCatalogue(parent);
