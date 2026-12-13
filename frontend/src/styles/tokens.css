@@ -5,6 +5,9 @@
 :root {
   color-scheme: light;
 
+  --space-form-label: 0.35rem;
+  --space-form-fields: 0.75rem;
+
   /* Main canvas and reusable surfaces. */
   --color-canvas: #f5f7fb;
   --color-surface: #ffffff;

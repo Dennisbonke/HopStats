@@ -60,7 +60,7 @@
   color: var(--color-nav-current);
   font-weight: 650;
 }
-.app-header nav a:hover,
+.app-header nav a:not([aria-current="page"]):hover,
 .app-header .logout-button.ui-button:hover,
 .app-header .mobile-menu-toggle.ui-button:hover {
   background: var(--color-surface-hover);
@@ -240,9 +240,15 @@
   box-shadow: var(--shadow-surface-raised);
 }
 
+.ui-form-stack {
+  display: grid;
+  gap: var(--space-form-fields);
+  min-width: 0;
+}
+
 .ui-form-field {
   display: grid;
-  gap: 0.35rem;
+  gap: var(--space-form-label);
   min-width: 0;
 }
 .ui-form-field__label {

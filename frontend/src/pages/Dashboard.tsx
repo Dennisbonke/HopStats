@@ -514,8 +514,8 @@ function InventoryHealth({
         <Card as="section" className="dashboard-panel">
           <h3>Dataset freshness</h3>
           <p className="panel-explanation">
-            These timestamps show when HopStats imported data, not when Untappd
-            created the export.
+            Import times show when HopStats loaded the data. Export times show
+            when Untappd generated the files, when known.
           </p>
           <dl className="freshness-list">
             <div>

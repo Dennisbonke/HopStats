@@ -236,6 +236,19 @@ test("applies and removes direct and looked-up filters", async () => {
   click("Remove Beer filter");
   await screen.findByText("Page 1 of 3");
   open("More check-in filters");
+  for (const [group, min, max] of [
+    ["Individual rating", "Minimum rating", "Maximum rating"],
+    ["Beer ABV", "Minimum ABV", "Maximum ABV"],
+  ]) {
+    const fields = screen.getByRole("group", { name: group });
+    const first = within(fields).getByLabelText(min);
+    const last = within(fields).getByLabelText(max);
+    expect(first.closest(".ui-form-stack")).toBe(
+      last.closest(".ui-form-stack"),
+    );
+    expect(first.closest(".ui-form-stack")).toBeInTheDocument();
+    expect(last).toHaveAttribute("type", "number");
+  }
   open("Observed style");
   const style = await screen.findByRole("combobox", { name: "Observed style" });
   fireEvent.change(style, { target: { value: "7" } });
@@ -344,6 +357,18 @@ test("uses a separate native visited color and scopes shared navigation and focu
     /\.section-nav a\[aria-current="page"\][^}]+--color-nav-current/,
   );
   expect(linkStyles).toMatch(/:focus-visible[^}]+--color-focus/);
+  expect(linkStyles).toMatch(
+    /\.return-link:any-link\s*\{[^}]+--color-nav-inactive/,
+  );
+  expect(linkStyles).toMatch(/\.return-link:focus-visible,[^}]+--color-focus/);
+  const visited = linkStyles.match(/[^{}]+:visited\s*\{[^}]+\}/g) ?? [];
+  expect(visited).toHaveLength(1);
+  expect(visited[0]).toContain("a.content-link");
+  const shellStyles = readFileSync("src/styles/components.css", "utf8");
+  expect(shellStyles).toContain(
+    '.app-header nav a:not([aria-current="page"]):hover',
+  );
+  expect(shellStyles).not.toContain(":visited");
 });
 
 test("uses distinct content link colors with AA contrast on light and dark surfaces", () => {

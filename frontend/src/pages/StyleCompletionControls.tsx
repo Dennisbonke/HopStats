@@ -37,14 +37,14 @@ export function CompletionStyleLink({ style }: { style: CompletionStyle }) {
   );
   return ids.length === 1 && !useReferenceFilter ? (
     <Link
-      className="explorer-beer-link"
+      className="content-link explorer-beer-link"
       {...detailLink("styles", ids[0], location)}
     >
       {style.name}
     </Link>
   ) : ids.length > 0 ? (
     <Link
-      className="explorer-beer-link"
+      className="content-link explorer-beer-link"
       {...completionBeerListLink(beerFilters, location)}
     >
       {style.name}

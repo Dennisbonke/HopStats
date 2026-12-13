@@ -8,6 +8,7 @@ test.use({ hasTouch: true });
 test("Analytics selections support keyboard, touch and return from a filtered Explorer", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date("2026-12-13T12:00:00Z"));
   await page.setViewportSize({ width: 1280, height: 900 });
   await stubPages(page);
   const resultsSummary = {
@@ -76,7 +77,9 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
   await page.getByRole("tab", { name: "Drinking Trends" }).tap();
   const calendar = page.getByRole("grid", { name: /2026 daily activity/ });
   await calendar
-    .getByRole("gridcell", { name: /^Thursday, 1 January 2026: 0 check-ins/ })
+    .getByRole("gridcell", {
+      name: /^Thursday, 1 January 2026: 0 recorded check-ins/,
+    })
     .tap();
   await expect(selection.getByRole("heading")).toHaveText(
     "Thursday, 1 January 2026",
@@ -84,6 +87,31 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
   await expect(
     selection.getByRole("button", { name: "Explore check-ins" }),
   ).toBeDisabled();
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  const incompleteDay = calendar.getByRole("gridcell", {
+    name: /5 January 2026: 2 recorded check-ins.*Incomplete export day/,
+  });
+  await expect(incompleteDay).toHaveClass(/calendar-incomplete/);
+  await incompleteDay.tap();
+  await expect(selection).toContainText(
+    "Additional check-ins may not be included.",
+  );
+  await expect(
+    selection.getByRole("link", { name: "Explore check-ins" }),
+  ).toHaveAttribute("href", /start=2026-01-05&end=2026-01-05/);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(321);
+  await calendar
+    .getByRole("gridcell", { name: /6 January 2026: Not covered by export/ })
+    .tap();
+  await expect(selection).toContainText(
+    "beyond the available export coverage bounds",
+  );
+  await expect(
+    selection.getByRole("link", { name: "Explore check-ins" }),
+  ).toHaveCount(0);
 
   await page.getByRole("button", { name: "Select Monday" }).tap();
   await expect(

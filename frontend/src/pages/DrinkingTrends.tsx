@@ -327,6 +327,7 @@ export default function DrinkingTrendsView({
           year={year}
           reportingRange={range}
           daily={data.daily}
+          freshness={data.checkin_freshness}
           metric={metric}
           timezone={data.timezone}
           committedDate={validCalendarSelection ? selectedDate : null}

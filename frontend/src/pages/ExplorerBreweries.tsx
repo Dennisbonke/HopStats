@@ -560,7 +560,7 @@ export default function ExplorerBreweries() {
                             <div className="explorer-beer-name-cell">
                               <BreweryArtwork />
                               <Link
-                                className="explorer-beer-link"
+                                className="content-link explorer-beer-link"
                                 to={breweryDetailUrl(beer.id, location.search)}
                                 state={{
                                   explorerEntryKey: explorerEntryKey(

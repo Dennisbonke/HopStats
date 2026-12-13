@@ -49,7 +49,7 @@ function BeerName({
   return (
     <div>
       <Link
-        className="explorer-beer-link"
+        className="content-link explorer-beer-link"
         {...link}
         to={link.to + (inventory ? "&inventory=true" : "")}
       >

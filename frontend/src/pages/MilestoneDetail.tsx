@@ -159,7 +159,9 @@ export default function MilestoneDetail() {
         <Button type="button" onClick={() => setRetry((value) => value + 1)}>
           Retry
         </Button>
-        <Link to="/milestones">Back to milestones</Link>
+        <Link className="return-link" to="/milestones">
+          Back to milestones
+        </Link>
       </Card>
     );
   }
@@ -172,7 +174,9 @@ export default function MilestoneDetail() {
 
   return (
     <div className="milestone-page">
-      <Link to="/milestones">← All milestones</Link>
+      <Link className="return-link" to="/milestones">
+        ← All milestones
+      </Link>
       <Card as="section" className="milestone-detail">
         <div className="milestone-page-heading">
           <div>

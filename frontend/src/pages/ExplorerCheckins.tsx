@@ -333,6 +333,7 @@ export default function ExplorerCheckins() {
       {drilldown && (
         <div className="checkin-origin">
           <Link
+            className="return-link"
             to={drilldown.returnTo}
             state={{ analyticsReturnKey: location.state?.analyticsReturnKey }}
           >

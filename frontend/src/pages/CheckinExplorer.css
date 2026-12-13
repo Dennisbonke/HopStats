@@ -3,7 +3,7 @@
 .checkin-more-filters[open],
 .checkin-result-list {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--space-form-fields);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -19,7 +19,7 @@
 .checkin-summary,
 .checkin-scoped-stats {
   display: grid;
-  gap: 0.6rem 1rem;
+  gap: var(--space-form-fields) 1rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 
@@ -90,8 +90,8 @@
 
 .checkin-picker-controls {
   display: grid;
-  gap: 0.4rem;
-  padding-bottom: 0.75rem;
+  gap: var(--space-form-fields);
+  padding-bottom: var(--space-form-fields);
 }
 
 .checkin-result-list {

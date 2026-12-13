@@ -161,9 +161,9 @@ repeat check-ins through the shared `metric` URL state.
 Each request to M8.1 is limited to the intersection of the selected calendar
 year and reporting period, including for All time. The year grid still shows
 the complete calendar year: dates outside the reporting period are unavailable
-(hatched), while included inactive dates have zero activity. Alignment cells
-before January 1 and after December 31 are not dates. Dates after today's local
-date in Europe/Amsterdam are marked as future; any imported future-dated
+(hatched). Alignment cells before January 1 and after December 31 are blank.
+In-period dates after today in the effective timezone (Europe/Amsterdam in the
+Analytics UI) are marked as future. Any imported future-dated
 check-ins returned by the API remain visible and contribute normally.
 The date-grid utility accepts Sunday-first alignment for future configuration,
 but M8.3 uses Monday-first only.
@@ -176,6 +176,48 @@ available; otherwise it chooses the latest year overlapping the reporting
 period. Empty years remain selectable. Daily counts are available by pointer,
 focus, or activation in the details panel. The calendar scrolls internally on
 narrow screens.
+
+### Check-in export coverage
+
+`GET /api/v1/analytics/drinking-trends` includes `checkin_freshness` with daily
+results. It is null for `daily=false`. The fields are nullable UTC timestamps
+for the authenticated account.
+
+| Field | Meaning |
+| --- | --- |
+| `export_generated_at` | Highest explicit generation time from successful check-in imports |
+| `latest_imported_at` | Completion time of the latest successful check-in import. Null means no successful check-in imports |
+| `undated_export_upper_bound` | Latest start time among successful check-in imports with unknown generation time |
+| `latest_checkin_at` | Timestamp of the latest recorded check-in across the account |
+
+Check-in imports retain records missing from a subsequent file. Consequently
+an older export leaves the highest established cutoff in place, and reimporting
+unchanged records can establish a newer cutoff. Failed, processing and stash
+runs contribute no bounds. An undated export must have existed when its
+import began. Its start time supplies only an upper bound and never substitutes
+for generation time.
+
+For dates inside the reporting period, future dates are handled first.
+Earlier local dates than the explicit cutoff are within that cutoff, even
+with zero recorded check-ins. A cutoff partway through a day marks it
+incomplete. A cutoff at local midnight gives the new day no elapsed coverage.
+Beyond explicit coverage, dates through the local date of the latest undated
+bound stay unknown. Dates beyond both applicable bounds are uncovered. All
+past or current dates have unknown coverage if neither bound is available.
+Missing API metadata also leaves coverage unknown.
+
+A cutoff provides an upper time limit. A user can import partial exports
+and HopStats cannot establish complete historical coverage. Calendar markings
+distinguish incomplete, unknown, uncovered, future and outside-period dates
+while preserving activity intensity for imported records. The details panel
+states the coverage and shows the latest known generation time where
+available. Past or current selections with recorded data can still open the
+corresponding Explorer population. An uncovered, incomplete or unknown day
+with no rows shows coverage details without an exploration action.
+
+Coverage metadata affects only the calendar presentation. The weekday, hourly
+and weekday/hour denominators, activity totals, cumulative counts and
+discovery/repeat calculations retain their existing definitions.
 
 ## Weekday and hourly distributions (M8.4)
 

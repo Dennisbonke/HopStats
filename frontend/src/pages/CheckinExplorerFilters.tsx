@@ -187,59 +187,64 @@ function Range({
   return (
     <fieldset className="checkin-range">
       <legend>{prefix === "rating" ? "Individual rating" : "Beer ABV"}</legend>
-      {(["min", "max"] as const).map((suffix) => {
-        const key = `${prefix}_${suffix}` as const;
-        const exclusive = `${key}_exclusive` as const;
-        return (
-          <div key={key}>
-            <FormField
-              id={`checkin-${key}`}
-              label={scopeLabels[key]}
-              disabled={Boolean(draft[unknown])}
-            >
-              <input
-                type="number"
-                step="0.01"
-                min={0}
-                max={prefix === "rating" ? 5 : 999.99}
-                value={draft[key] ?? ""}
-                onChange={(event) => {
-                  change(key, event.target.value || undefined);
-                  if (!event.target.value) change(exclusive, undefined);
-                }}
-              />
-            </FormField>
-            {draft[key] && (
-              <label className="checkin-checkbox">
+      <div className="ui-form-stack">
+        {(["min", "max"] as const).map((suffix) => {
+          const key = `${prefix}_${suffix}` as const;
+          const exclusive = `${key}_exclusive` as const;
+          return (
+            <div key={key}>
+              <FormField
+                id={`checkin-${key}`}
+                label={scopeLabels[key]}
+                disabled={Boolean(draft[unknown])}
+              >
                 <input
-                  type="checkbox"
-                  checked={Boolean(draft[exclusive])}
-                  onChange={(event) =>
-                    change(exclusive, event.target.checked ? "true" : undefined)
-                  }
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={prefix === "rating" ? 5 : 999.99}
+                  value={draft[key] ?? ""}
+                  onChange={(event) => {
+                    change(key, event.target.value || undefined);
+                    if (!event.target.value) change(exclusive, undefined);
+                  }}
                 />
-                {scopeLabels[exclusive]}
-              </label>
-            )}
-          </div>
-        );
-      })}
-      <label className="checkin-checkbox">
-        <input
-          type="checkbox"
-          checked={Boolean(draft[unknown])}
-          onChange={(event) => {
-            change(unknown, event.target.checked ? "true" : undefined);
-            if (event.target.checked) {
-              change(`${prefix}_min`, undefined);
-              change(`${prefix}_max`, undefined);
-              change(`${prefix}_min_exclusive`, undefined);
-              change(`${prefix}_max_exclusive`, undefined);
-            }
-          }}
-        />
-        {scopeLabels[unknown]}
-      </label>
+              </FormField>
+              {draft[key] && (
+                <label className="checkin-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft[exclusive])}
+                    onChange={(event) =>
+                      change(
+                        exclusive,
+                        event.target.checked ? "true" : undefined,
+                      )
+                    }
+                  />
+                  {scopeLabels[exclusive]}
+                </label>
+              )}
+            </div>
+          );
+        })}
+        <label className="checkin-checkbox">
+          <input
+            type="checkbox"
+            checked={Boolean(draft[unknown])}
+            onChange={(event) => {
+              change(unknown, event.target.checked ? "true" : undefined);
+              if (event.target.checked) {
+                change(`${prefix}_min`, undefined);
+                change(`${prefix}_max`, undefined);
+                change(`${prefix}_min_exclusive`, undefined);
+                change(`${prefix}_max_exclusive`, undefined);
+              }
+            }}
+          />
+          {scopeLabels[unknown]}
+        </label>
+      </div>
     </fieldset>
   );
 }

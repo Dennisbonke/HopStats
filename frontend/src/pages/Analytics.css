@@ -58,13 +58,13 @@
 .analytics-page .analytics-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: 0.8rem;
+  gap: var(--space-form-fields);
   align-items: end;
 }
 
 .analytics-page .filter-control {
   display: grid;
-  gap: 0.35rem;
+  gap: var(--space-form-label);
   color: var(--color-text-secondary);
   font-size: 0.82rem;
   font-weight: 600;
@@ -423,6 +423,32 @@
   border-color: var(--color-border-strong);
 }
 
+.analytics-page .calendar-incomplete {
+  border: 2px solid var(--color-focus);
+}
+
+.analytics-page .calendar-uncovered {
+  border-color: var(--color-border-strong);
+}
+
+.analytics-page .calendar-uncovered:not(.calendar-recorded) {
+  background: linear-gradient(
+    45deg,
+    transparent 42%,
+    var(--color-border-strong) 42% 58%,
+    transparent 58%
+  );
+}
+
+.analytics-page .calendar-unknown {
+  border: 2px dotted var(--color-border-strong);
+}
+
+.analytics-page .calendar-recorded.calendar-uncovered {
+  border-width: 2px;
+  border-style: dashed solid solid dashed;
+}
+
 .analytics-page .calendar-legend,
 .analytics-page .weekday-hour-legend {
   display: flex;
@@ -444,6 +470,12 @@
 .analytics-page .calendar-legend .calendar-day {
   flex: 0 0 auto;
   cursor: default;
+}
+
+.analytics-page .calendar-coverage-details {
+  display: grid;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
 }
 
 .analytics-page .calendar-day-details,

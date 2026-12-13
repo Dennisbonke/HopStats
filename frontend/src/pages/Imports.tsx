@@ -56,6 +56,133 @@ function Summary({ result }: { result: ImportSummary }) {
   );
 }
 
+const historyStats = [
+  ["Inserted", "inserted_count"],
+  ["Updated", "updated_count"],
+  ["Unchanged", "unchanged_count"],
+  ["Removed", "removed_count"],
+  ["Rejected", "rejected_count"],
+] as const;
+
+function HistoryStatus({ run }: { run: ImportSummary }) {
+  return (
+    <StatusBadge
+      variant={
+        run.status === "completed"
+          ? "success"
+          : run.status === "failed"
+            ? "error"
+            : "info"
+      }
+    >
+      {run.status}
+    </StatusBadge>
+  );
+}
+
+function HistoryDate({ run }: { run: ImportSummary }) {
+  const date = run.completed_at ?? run.started_at;
+  return <time dateTime={date}>{formatDate(date)}</time>;
+}
+
+function historySource(run: ImportSummary) {
+  return run.source_type === "inventory" ? "Stash" : "Check-ins";
+}
+
+function HistoryFile({ run }: { run: ImportSummary }) {
+  return (
+    <>
+      <span>{run.filename}</span>
+      {run.error_summary && (
+        <p className="history-error">{run.error_summary}</p>
+      )}
+      {run.source_exported_at && (
+        <p>
+          Export generated{" "}
+          <time dateTime={run.source_exported_at}>
+            {formatDate(run.source_exported_at)}
+          </time>
+        </p>
+      )}
+    </>
+  );
+}
+
+function ImportHistory({ runs }: { runs: ImportSummary[] }) {
+  return (
+    <>
+      <table className="history-table" aria-label="Import history">
+        <thead>
+          <tr>
+            {[
+              "Date",
+              "Source",
+              "Filename",
+              "Status",
+              ...historyStats.map(([label]) => label),
+            ].map((label) => (
+              <th key={label} scope="col">
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((run) => (
+            <tr key={run.id}>
+              <td>
+                <HistoryDate run={run} />
+              </td>
+              <td>{historySource(run)}</td>
+              <td>
+                <HistoryFile run={run} />
+              </td>
+              <td>
+                <HistoryStatus run={run} />
+              </td>
+              {historyStats.map(([, key]) => (
+                <td key={key}>{run[key]}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul className="history-list" role="list" aria-label="Import history">
+        {runs.map((run) => (
+          <li key={run.id} className="history-entry">
+            <div className="history-entry-heading">
+              <HistoryDate run={run} />
+              <HistoryStatus run={run} />
+            </div>
+            <dl className="history-entry-file">
+              <div>
+                <dt>Source</dt>
+                <dd>{historySource(run)}</dd>
+              </div>
+              <div>
+                <dt>Filename</dt>
+                <dd>
+                  <HistoryFile run={run} />
+                </dd>
+              </div>
+            </dl>
+            <dl className="history-entry-stats">
+              {historyStats.map(([label, key]) => (
+                <div key={key}>
+                  <dt>{label}</dt>
+                  <dd>{run[key]}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 function UploadSection({
   kind,
   title,
@@ -83,6 +210,8 @@ function UploadSection({
   riskAcknowledged?: boolean;
   setRiskAcknowledged?: (acknowledged: boolean) => void;
 }) {
+  const [exportTimezone, setExportTimezone] = useState(localTimezone);
+
   async function submit() {
     if (!state.file || (kind === "inventory" && !confirmReplacement)) return;
     setState({ ...state, loading: true, error: null });
@@ -94,13 +223,16 @@ function UploadSection({
         sourceExportedAt,
         state.result?.error_code === "older_snapshot" && riskAcknowledged,
         state.result?.error_code === "undated_snapshot" && riskAcknowledged,
+        exportTimezone,
       );
       setState({ ...state, loading: false, result, error: null });
       onImported(result);
     } catch (error) {
       const message =
         error instanceof ImportApiError
-          ? null
+          ? error.summary
+            ? null
+            : error.message
           : "Network error while uploading the file";
       const result = error instanceof ImportApiError ? error.summary : null;
       setState({ ...state, loading: false, result, error: message });
@@ -139,6 +271,36 @@ function UploadSection({
       </label>
       {state.file && (
         <span className="selected-file">Selected: {state.file.name}</span>
+      )}
+      {kind === "checkins" && setSourceExportedAt && (
+        <div className="ui-form-stack">
+          <FormField
+            id="checkins-source-exported-at"
+            label="Export generation date and time (optional)"
+            hint="When Untappd generated the export. Leave blank if you do not know."
+            className="date-input"
+          >
+            <input
+              type="datetime-local"
+              step={1}
+              value={sourceExportedAt}
+              onChange={(event) => setSourceExportedAt(event.target.value)}
+            />
+          </FormField>
+          {localTimezone !== "UTC" ? (
+            <FormField id="checkins-source-timezone" label="Export time zone">
+              <select
+                value={exportTimezone}
+                onChange={(event) => setExportTimezone(event.target.value)}
+              >
+                <option value={localTimezone}>{localTimezone}</option>
+                <option value="UTC">UTC</option>
+              </select>
+            </FormField>
+          ) : (
+            <p className="format-note">Export time zone · UTC</p>
+          )}
+        </div>
       )}
       {kind === "inventory" && setConfirmReplacement && (
         <>
@@ -227,6 +389,7 @@ export default function Imports() {
   const [inventory, setInventory] = useState<UploadState>(initialState);
   const [confirmReplacement, setConfirmReplacement] = useState(false);
   const [sourceExportedAt, setSourceExportedAt] = useState("");
+  const [checkinsExportedAt, setCheckinsExportedAt] = useState("");
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const [history, setHistory] = useState<ImportSummary[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -257,6 +420,8 @@ export default function Imports() {
           description="Adds to your check-in history. Records missing from a later export are preserved."
           state={checkins}
           setState={setCheckins}
+          sourceExportedAt={checkinsExportedAt}
+          setSourceExportedAt={setCheckinsExportedAt}
           onImported={refreshHistory}
         />
         <UploadSection
@@ -295,57 +460,7 @@ export default function Imports() {
             No imports yet. Choose an export above to get started.
           </p>
         ) : (
-          <div
-            className="history-table-wrap"
-            role="region"
-            aria-label="Import history table"
-            tabIndex={0}
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Source</th>
-                  <th>Filename</th>
-                  <th>Status</th>
-                  <th>Inserted</th>
-                  <th>Updated</th>
-                  <th>Unchanged</th>
-                  <th>Removed</th>
-                  <th>Rejected</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((run) => (
-                  <tr key={run.id}>
-                    <td>{formatDate(run.completed_at ?? run.started_at)}</td>
-                    <td>
-                      {run.source_type === "inventory" ? "Stash" : "Check-ins"}
-                    </td>
-                    <td>{run.filename}</td>
-                    <td>
-                      <StatusBadge
-                        variant={
-                          run.status === "completed"
-                            ? "success"
-                            : run.status === "failed"
-                              ? "error"
-                              : "info"
-                        }
-                      >
-                        {run.status}
-                      </StatusBadge>
-                    </td>
-                    <td>{run.inserted_count}</td>
-                    <td>{run.updated_count}</td>
-                    <td>{run.unchanged_count}</td>
-                    <td>{run.removed_count}</td>
-                    <td>{run.rejected_count}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ImportHistory runs={history} />
         )}
       </Card>
     </div>

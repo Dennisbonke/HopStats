@@ -19,6 +19,8 @@ import {
   diagnosticBeerFixture,
   inventoryBeerFixture,
   longStyleName,
+  redditStyleSource,
+  sourceChecksum,
 } from "../responsive-tests/style-completion-fixtures";
 import ExplorerLayout from "./pages/ExplorerLayout";
 import ExplorerStyleCompletion from "./pages/ExplorerStyleCompletion";
@@ -123,10 +125,6 @@ test("shows revision and full progress while status, category and family filter 
   expect(await screen.findByText("2 of 4 styles completed")).toBeVisible();
   expect(screen.getByText("2 missing")).toBeVisible();
   expect(screen.getByText(/Catalogue 2026-01-15.1/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Untappd" })).toHaveAttribute(
-    "href",
-    "https://example.test/fixture-style-catalogue",
-  );
   expect(screen.getByRole("link", { name: "Completion" })).toHaveAttribute(
     "aria-current",
     "page",
@@ -723,4 +721,57 @@ test("collapsing diagnostics cancels the request and reopening restores the sele
   ).toBeVisible();
   expect(screen.getByText("Page 2 of 2")).toBeVisible();
   expect(detailRequests.map(({ page }) => page)).toEqual(["1", "2", "2"]);
+});
+
+test("preserves complete source metadata in the shared, closed-by-default disclosure", async () => {
+  mockApi();
+  show(`${base}?view=inventory`);
+  const summary = await screen.findByText("Catalogue provenance");
+  const details = summary.closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  expect(
+    within(details).getByRole("link", { name: "Untappd" }),
+  ).not.toBeVisible();
+  fireEvent.click(summary);
+  expect(details).toHaveAttribute("open");
+  const disclosure = within(details);
+  expect(disclosure.getByRole("link", { name: "Untappd" })).toHaveAttribute(
+    "href",
+    completionFixture.catalogue.source_url,
+  );
+  expect(
+    disclosure.getByRole("link", { name: "Reddit legacy styles announcement" }),
+  ).toHaveAttribute("href", redditStyleSource);
+  expect(
+    disclosure.getByRole("link", { name: "Reddit legacy styles announcement" }),
+  ).toHaveClass("content-link");
+  expect(details).toHaveTextContent(sourceChecksum);
+  expect(details).toHaveTextContent(completionFixture.catalogue.checksum);
+  expect(details).toHaveTextContent("snapshot retrieved 2026-01-14");
+  expect(details).toHaveTextContent("and subsequent changes");
+  expect(details).toHaveTextContent(
+    "Untappd has not certified this classification.",
+  );
+  fireEvent.click(summary);
+  expect(details).not.toHaveAttribute("open");
+});
+
+test("displays unsafe provenance metadata as text", async () => {
+  mockApi(() =>
+    json({
+      ...completionFixture,
+      catalogue: {
+        ...completionFixture.catalogue,
+        source_url: "javascript:alert(1)",
+        source_provenance:
+          "Reconstructed from https://www.reddit.com.evil.test/r/Untappd/comments/123/legacy/ and <b>other sources</b>.",
+      },
+    }),
+  );
+  show();
+  const summary = await screen.findByText("Catalogue provenance");
+  fireEvent.click(summary);
+  const details = summary.closest("details")!;
+  expect(within(details).queryByRole("link")).toBeNull();
+  expect(details).toHaveTextContent("<b>other sources</b>");
 });

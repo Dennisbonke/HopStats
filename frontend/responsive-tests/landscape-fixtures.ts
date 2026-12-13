@@ -74,6 +74,15 @@ export async function stubPages(page: Page, populated = false) {
         start: "2026-01-01",
         end: "2026-12-31",
         timezone: "Europe/Amsterdam",
+        checkin_freshness:
+          requestUrl.searchParams.get("daily") === "false"
+            ? null
+            : {
+                export_generated_at: "2026-01-05T13:00:00Z",
+                latest_imported_at: "2026-01-05T14:00:00Z",
+                undated_export_upper_bound: null,
+                latest_checkin_at: "2026-01-05T11:30:00Z",
+              },
         daily:
           requestUrl.searchParams.get("daily") === "false"
             ? []

@@ -56,6 +56,25 @@ test("Check-in Explorer supports mobile keyboard browsing and scoped desktop res
     );
   expect(await overflow()).toBeLessThanOrEqual(1);
 
+  await page.getByText("More check-in filters", { exact: true }).click();
+  for (const [label, minLabel, maxLabel] of [
+    ["Individual rating", "Minimum rating", "Maximum rating"],
+    ["Beer ABV", "Minimum ABV", "Maximum ABV"],
+  ]) {
+    const group = page.getByRole("group", { name: label });
+    const first = await group.getByLabel(minLabel).boundingBox();
+    const secondLabel = await group
+      .locator("label")
+      .filter({ hasText: maxLabel })
+      .boundingBox();
+    const second = await group.getByLabel(maxLabel).boundingBox();
+    expect(secondLabel!.y - (first!.y + first!.height)).toBeGreaterThan(
+      second!.y - (secondLabel!.y + secondLabel!.height),
+    );
+  }
+  expect(await overflow()).toBeLessThanOrEqual(1);
+  await page.getByText("More check-in filters", { exact: true }).click();
+
   await page.getByLabel("Results per page").selectOption("10");
   const paging = page.getByRole("navigation", {
     name: "Check-in Explorer pagination",

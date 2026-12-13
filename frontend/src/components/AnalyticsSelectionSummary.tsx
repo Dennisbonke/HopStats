@@ -48,6 +48,7 @@ export default function AnalyticsSelectionSummary({
   denominatorLabel,
   onZoom,
   onClear,
+  context,
   children,
 }: {
   label: string;
@@ -59,6 +60,7 @@ export default function AnalyticsSelectionSummary({
   denominatorLabel?: string;
   onZoom?: () => void;
   onClear: () => void;
+  context?: ReactNode;
   children?: ReactNode;
 }) {
   const location = useLocation();
@@ -118,6 +120,7 @@ export default function AnalyticsSelectionSummary({
         {" · "}
         {metricLabels[metric]}
       </p>
+      {context}
       <dl>
         <div>
           <dt>Matching check-ins</dt>

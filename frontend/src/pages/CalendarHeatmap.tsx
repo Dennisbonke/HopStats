@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "../components/ui";
+import type { CheckinExportFreshness } from "../api/analytics";
 import AnalyticsSelectionSummary from "../components/AnalyticsSelectionSummary";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   ACTIVITY_BANDS,
   activityLevel,
   activityValue,
+  calendarCoverage,
   calendarMonthLabels,
   calendarWeeks,
   isFutureDate,
+  localToday,
   shiftCalendarDate,
 } from "../utils/calendar";
 import type {
   ActivityMetric,
+  CalendarCoverage,
   CalendarWeekStart,
   DailyActivity,
   ReportingRange,
@@ -22,6 +27,7 @@ type Props = {
   reportingRange: ReportingRange;
   daily: DailyActivity[];
   metric: ActivityMetric;
+  freshness?: CheckinExportFreshness | null;
   weekStart?: CalendarWeekStart;
   timezone?: string;
   committedDate?: string | null;
@@ -37,28 +43,78 @@ const METRIC_LABELS: Record<ActivityMetric, string> = {
   repeats: "Repeat check-ins",
 };
 
-function localToday(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Amsterdam",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)?.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
+const COVERAGE_LABELS: Record<CalendarCoverage, string> = {
+  covered: "Within known export cutoff",
+  incomplete: "Incomplete export day",
+  uncovered: "Not covered by export",
+  unknown: "Unknown export coverage",
+  future: "Future date",
+};
+
+const COVERAGE_MESSAGES: Record<CalendarCoverage, string> = {
+  covered:
+    "Counts reflect imported records. The export cutoff does not establish complete historical coverage.",
+  incomplete:
+    "Export generated partway through this day. Additional check-ins may not be included.",
+  uncovered: "This date is beyond the available export coverage bounds.",
+  unknown: "Exact export coverage is unknown for this date.",
+  future: "This date is in the future.",
+};
+
+function CoverageDetails({
+  coverage,
+  freshness,
+  timezone,
+  hasRecords,
+}: {
+  coverage: CalendarCoverage;
+  freshness?: CheckinExportFreshness | null;
+  timezone: string;
+  hasRecords: boolean;
+}) {
+  const cutoff = freshness?.export_generated_at;
+  return (
+    <div className="calendar-coverage-details">
+      <p>
+        <strong>{COVERAGE_LABELS[coverage]}</strong>
+      </p>
+      <p>{COVERAGE_MESSAGES[coverage]}</p>
+      {cutoff ? (
+        <p>
+          Latest known export generated{" "}
+          <time dateTime={cutoff}>
+            {new Intl.DateTimeFormat(undefined, {
+              timeZone: timezone,
+              dateStyle: "medium",
+              timeStyle: "long",
+            }).format(new Date(cutoff))}
+          </time>
+        </p>
+      ) : (
+        <p>
+          {freshness?.latest_imported_at === null
+            ? "No successful check-in import is available."
+            : "Export generation time is unknown."}
+        </p>
+      )}
+      {hasRecords && coverage !== "covered" && coverage !== "future" && (
+        <p>Exploration uses the available imported check-ins only.</p>
+      )}
+    </div>
+  );
 }
 
 export function selectableCalendarDate(
   date: string,
   year: number,
   range: ReportingRange,
+  timezone = "Europe/Amsterdam",
 ) {
   return (
     date.startsWith(`${year}-`) &&
     date >= range.start &&
     date <= range.end &&
-    !isFutureDate(date, localToday())
+    !isFutureDate(date, localToday(timezone))
   );
 }
 
@@ -102,6 +158,7 @@ export default function CalendarHeatmap({
   reportingRange,
   daily,
   metric,
+  freshness,
   weekStart = 0,
   timezone = "Europe/Amsterdam",
   committedDate,
@@ -142,7 +199,11 @@ export default function CalendarHeatmap({
     focusedDate && availableDateSet.has(focusedDate)
       ? focusedDate
       : (committedDate ?? availableDates[0] ?? null);
-  const today = localToday();
+  const today = localToday(timezone);
+  const coverageFor = useMemo(
+    () => calendarCoverage(freshness, timezone, today),
+    [freshness, timezone, today],
+  );
   const isYearEmpty = daily.every((item) => item.total === 0);
   const monthFormatter = new Intl.DateTimeFormat("en", {
     month: "short",
@@ -157,7 +218,23 @@ export default function CalendarHeatmap({
   const activityFor = (date: string) =>
     activityByDate.get(date) ?? { date, total: 0, discoveries: 0, repeats: 0 };
   const activeActivity = selectedDate ? activityFor(selectedDate) : null;
-  const committedActivity = committedDate ? activityFor(committedDate) : null;
+  const committedActivity =
+    committedDate &&
+    selectableCalendarDate(committedDate, year, reportingRange, timezone)
+      ? activityFor(committedDate)
+      : null;
+  const showStats = (activity: DailyActivity) => {
+    const coverage = coverageFor(activity.date);
+    return activity.total > 0 || coverage === "covered";
+  };
+  const coverageDetails = (activity: DailyActivity) => (
+    <CoverageDetails
+      coverage={coverageFor(activity.date)}
+      freshness={freshness}
+      timezone={timezone}
+      hasRecords={activity.total > 0}
+    />
+  );
 
   useEffect(() => {
     setFocusedDate(null);
@@ -204,8 +281,7 @@ export default function CalendarHeatmap({
     >
       {isYearEmpty && (
         <p className="analytics-state" role="status">
-          No check-ins in {year} for the selected reporting period. The calendar
-          shows zero activity only on dates inside that period.
+          No recorded check-ins in {year} for the selected reporting period.
         </p>
       )}
 
@@ -283,17 +359,21 @@ export default function CalendarHeatmap({
                     repeats: 0,
                   };
                   const selectedValue = activityValue(activity, metric);
-                  const future = isFutureDate(date, today);
-                  const accessibleLabel = `${formatDate(date)}: ${activity.total} check-ins, ${activity.discoveries} discoveries, ${activity.repeats} repeats${future ? ", future date" : ""}`;
+                  const coverage = coverageFor(date);
+                  const counts = showStats(activity)
+                    ? `${activity.total} recorded check-ins, ${activity.discoveries} discoveries, ${activity.repeats} repeats · `
+                    : "";
+                  const accessibleLabel = `${formatDate(date)}: ${counts}${COVERAGE_LABELS[coverage]}`;
                   return (
                     <button
                       id={`calendar-day-${date}`}
-                      className={`calendar-day calendar-level-${activityLevel(selectedValue)}${future ? " calendar-future" : ""}${selectedDate === date ? " calendar-day-active" : ""}`}
+                      className={`calendar-day calendar-level-${activityLevel(selectedValue)}${coverage === "covered" ? "" : ` calendar-${coverage}`}${activity.total > 0 ? " calendar-recorded" : ""}${selectedDate === date ? " calendar-day-active" : ""}`}
                       type="button"
                       role="gridcell"
                       key={date}
                       tabIndex={date === tabStopDate ? 0 : -1}
                       aria-label={accessibleLabel}
+                      aria-current={date === today ? "date" : undefined}
                       aria-selected={
                         (onSelect ? committedDate : selectedDate) === date
                       }
@@ -306,7 +386,7 @@ export default function CalendarHeatmap({
                       }}
                       onClick={() => {
                         setActiveDate(date);
-                        if (!future) onSelect?.(date);
+                        if (coverage !== "future") onSelect?.(date);
                       }}
                       onKeyDown={(event) => handleDayKeyDown(event, date)}
                     />
@@ -318,7 +398,10 @@ export default function CalendarHeatmap({
         </div>
       </div>
 
-      <div className="calendar-legend" aria-label="Activity intensity levels">
+      <div
+        className="calendar-legend"
+        aria-label="Activity intensity and export coverage"
+      >
         <span>Daily {METRIC_LABELS[metric].toLowerCase()}</span>
         {ACTIVITY_BANDS.map(({ level, label }) => (
           <span className="calendar-legend-item" key={level}>
@@ -326,20 +409,24 @@ export default function CalendarHeatmap({
               className={`calendar-day calendar-level-${level}`}
               aria-hidden="true"
             />
-            <span>{label}</span>
+            <span>{level === 0 ? "0 recorded" : label}</span>
           </span>
         ))}
         <span className="calendar-legend-item">
           <i className="calendar-day calendar-unavailable" aria-hidden="true" />
           <span>Outside period</span>
         </span>
-        <span className="calendar-legend-item">
-          <i
-            className="calendar-day calendar-level-0 calendar-future"
-            aria-hidden="true"
-          />
-          <span>Future date</span>
-        </span>
+        {(["incomplete", "uncovered", "unknown", "future"] as const).map(
+          (coverage) => (
+            <span className="calendar-legend-item" key={coverage}>
+              <i
+                className={`calendar-day calendar-level-0 calendar-${coverage}`}
+                aria-hidden="true"
+              />
+              <span>{COVERAGE_LABELS[coverage]}</span>
+            </span>
+          ),
+        )}
       </div>
 
       <section
@@ -351,13 +438,16 @@ export default function CalendarHeatmap({
           <>
             <h3>{formatDate(activeActivity.date)}</h3>
             {committedDate && <p>Date preview</p>}
-            <dl>
-              {dailyStats(activeActivity)}
-              <div>
-                <dt>Selected metric · {METRIC_LABELS[metric]}</dt>
-                <dd>{activityValue(activeActivity, metric)}</dd>
-              </div>
-            </dl>
+            {coverageDetails(activeActivity)}
+            {showStats(activeActivity) && (
+              <dl>
+                {dailyStats(activeActivity)}
+                <div>
+                  <dt>Selected metric · {METRIC_LABELS[metric]}</dt>
+                  <dd>{activityValue(activeActivity, metric)}</dd>
+                </div>
+              </dl>
+            )}
           </>
         ) : (
           !committedActivity && (
@@ -366,21 +456,35 @@ export default function CalendarHeatmap({
             </p>
           )
         )}
-        {committedActivity && onClear && (
-          <AnalyticsSelectionSummary
-            label={formatDate(committedActivity.date)}
-            scope={{
-              start: committedActivity.date,
-              end: committedActivity.date,
-              timezone,
-            }}
-            metric={metric}
-            count={activityValue(committedActivity, metric)}
-            onClear={onClear}
-          >
-            {dailyStats(committedActivity)}
-          </AnalyticsSelectionSummary>
-        )}
+        {committedActivity &&
+          onClear &&
+          (showStats(committedActivity) ? (
+            <AnalyticsSelectionSummary
+              label={formatDate(committedActivity.date)}
+              scope={{
+                start: committedActivity.date,
+                end: committedActivity.date,
+                timezone,
+              }}
+              metric={metric}
+              count={activityValue(committedActivity, metric)}
+              onClear={onClear}
+              context={coverageDetails(committedActivity)}
+            >
+              {dailyStats(committedActivity)}
+            </AnalyticsSelectionSummary>
+          ) : (
+            <section
+              className="analytics-selection"
+              aria-label="Chart selection"
+            >
+              <h4>{formatDate(committedActivity.date)}</h4>
+              {coverageDetails(committedActivity)}
+              <Button variant="ghost" onClick={onClear}>
+                Clear selection
+              </Button>
+            </section>
+          ))}
       </section>
     </section>
   );

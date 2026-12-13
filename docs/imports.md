@@ -31,7 +31,7 @@ additive; records omitted from a later check-in export are not removed.
 The HTTP endpoints are:
 
 ```text
-POST /api/v1/imports/checkins   multipart field: file
+POST /api/v1/imports/checkins   multipart fields: file, optional source_exported_at and source_timezone
 POST /api/v1/imports/inventory  multipart fields: file, confirm_replacement=true
 GET  /api/v1/imports
 GET  /api/v1/imports/{id}
@@ -61,7 +61,7 @@ not modify catalog, check-in, or inventory data. Uploaded files are processed
 in memory and are not retained by default. The default maximum upload size is
 10 MiB and can be changed with `HOPSTATS_MAX_UPLOAD_BYTES`.
 
-When a trusted export timestamp is available, clients may also send
+For stash imports with a trusted export timestamp, clients may also send
 `source_exported_at` as ISO-8601. A snapshot older than the latest dated
 snapshot is rejected with `older_snapshot` unless the client explicitly sends
 `allow_older=true`. Native stash exports do not contain a reliable export-level
@@ -73,6 +73,30 @@ An identical reimport (same SHA-256) is safe without the override. The Imports
 page performs this as a two-step flow: ordinary replacement confirmation first,
 then a separate warning acknowledgement only when the server identifies an
 undated or older replacement.
+
+## Optional check-in export generation time
+
+Enter the time Untappd generated the export when you know it. The Imports
+page indicates the browser timezone and offers UTC for times supplied in UTC or
+for disambiguating a clock change. Leave the field blank for an undated export.
+
+The check-in endpoint accepts `source_exported_at` as an ISO-8601 datetime with
+`Z` or an explicit offset, or a wall-clock datetime with `source_timezone`
+set to an IANA timezone. The API rejects impossible dates, nonexistent or
+ambiguous wall-clock times, values later than the start of import, and exports
+containing a check-in later than the supplied generation time. The latter two
+errors are audited as `invalid_export_time` with no changes to check-in data.
+
+The API returns `source_exported_at` in the import result and history. Successful
+check-in uploads save UTC export metadata and imported records in one
+transaction using the existing nullable `import_runs.source_exported_at` column
+from revision `001_foundation`. Legacy timestamps stay null. Failed
+runs carry no check-in export timestamp. No migration or backfill is needed.
+
+The latest recorded check-in is the newest event in the imported account data.
+Export generation time describes the source file. The import time describes
+when HopStats handled the file. [Analytics coverage](analytics.md#check-in-export-coverage)
+uses these times independently.
 
 ## Matching and reimports
 

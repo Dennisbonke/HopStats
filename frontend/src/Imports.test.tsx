@@ -1,4 +1,11 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,6 +18,7 @@ const completed = {
   sha256: "hash",
   started_at: "2026-10-14T10:00:00Z",
   completed_at: "2026-10-14T10:00:01Z",
+  source_exported_at: null,
   status: "completed",
   inserted_count: 3,
   updated_count: 1,
@@ -85,12 +93,25 @@ test("selects and uploads a check-in file", async () => {
   });
   await user.upload(screen.getAllByLabelText("Choose CSV file")[0], file);
   expect(screen.getByText("Selected: checkins.csv")).toBeInTheDocument();
+  fireEvent.change(
+    screen.getByLabelText("Export generation date and time (optional)"),
+    {
+      target: { value: "2026-10-13T23:45" },
+    },
+  );
   await user.click(screen.getAllByRole("button", { name: "Upload CSV" })[0]);
   expect(await screen.findByText("Import complete")).toBeInTheDocument();
-  expect(fetchMock).toHaveBeenCalledWith(
-    "/api/v1/imports/checkins",
-    expect.objectContaining({ method: "POST" }),
+  const options = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/v1/imports/checkins",
+  )?.[1];
+  expect(options?.method).toBe("POST");
+  expect(options?.body.get("source_exported_at")).toBe("2026-10-13T23:45");
+  expect(options?.body.get("source_timezone")).toBe(
+    Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   );
+  expect(
+    fetchMock.mock.calls.filter(([url]) => url === "/api/v1/imports"),
+  ).toHaveLength(2);
 });
 
 test("requires stash replacement confirmation and displays validation errors", async () => {
@@ -229,4 +250,55 @@ test("displays a network error", async () => {
   await waitFor(() =>
     expect(screen.getByText(/Network error/)).toBeInTheDocument(),
   );
+});
+
+test("history preserves complete records and refreshes both responsive presentations", async () => {
+  const filename = `untappd-${"long-export-name".repeat(12)}.csv`;
+  const failed = {
+    ...completed,
+    id: 2,
+    filename: "stash.csv",
+    source_type: "inventory",
+    status: "failed",
+    error_summary: "A row was invalid",
+    rejected_count: 7,
+  };
+  let historyRequests = 0;
+  renderImports(
+    vi.fn(async (url: string) => {
+      if (url === "/api/v1/auth/me")
+        return Response.json({
+          id: 1,
+          username: "local",
+          created_at: "2026-10-14T00:00:00Z",
+        });
+      if (url === "/api/v1/imports") {
+        historyRequests++;
+        return Response.json(
+          historyRequests === 1
+            ? [failed]
+            : [{ ...completed, filename, inserted_count: 1234567 }, failed],
+        );
+      }
+      return Response.json({});
+    }),
+  );
+  const table = within(
+    await screen.findByRole("table", { name: "Import history" }),
+  );
+  const cards = within(screen.getByRole("list", { name: "Import history" }));
+  expect(table.getByRole("columnheader", { name: "Unchanged" })).toBeVisible();
+  expect(cards.getByText("A row was invalid")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  for (const history of [table, cards]) {
+    expect(await history.findByText(filename)).toBeVisible();
+    expect(history.getByText("1234567")).toBeVisible();
+    expect(history.getByText("Check-ins")).toBeVisible();
+    expect(history.getByText("Stash")).toBeVisible();
+    expect(history.getByText("completed")).toHaveClass(
+      "ui-status-badge--success",
+    );
+    expect(history.getByText("failed")).toHaveClass("ui-status-badge--error");
+  }
+  expect(historyRequests).toBe(2);
 });
