@@ -117,6 +117,35 @@ test("shows a generic login failure", async () => {
   );
 });
 
+test("handles a failed session check after a successful login", async () => {
+  let signedIn = false;
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === "/api/v1/auth/me") {
+      return new Response(null, { status: signedIn ? 503 : 401 });
+    }
+    if (url === "/api/v1/auth/csrf") return new Response();
+    if (url === "/api/v1/auth/login") {
+      signedIn = true;
+      return Response.json({ user });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  renderApp(fetchMock);
+  const testingUser = userEvent.setup();
+  await screen.findByRole("heading", { name: "Sign in" });
+  await testingUser.type(screen.getByLabelText("Username"), "local");
+  await testingUser.type(
+    screen.getByLabelText("Password"),
+    "synthetic password",
+  );
+  await testingUser.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(
+    await screen.findByText(
+      "Unable to establish a session. Refresh to try again.",
+    ),
+  ).toBeInTheDocument();
+});
+
 test("fails closed for malformed current-user responses", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
   await expect(fetchCurrentUser()).rejects.toThrow(

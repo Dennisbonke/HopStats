@@ -24,9 +24,11 @@ type ManagedContext = { context: BrowserContext; errors: string[] };
 // one failed explicit context must not strand the others during fixture teardown.
 async function settle(operations: Promise<unknown>[], message: string) {
   const results = await Promise.allSettled(operations);
-  const errors = results.flatMap((result) =>
-    result.status === "rejected" ? [result.reason] : [],
-  );
+  const errors = results.flatMap((result) => {
+    if (result.status !== "rejected") return [];
+    const reason: unknown = result.reason;
+    return [reason];
+  });
   if (errors.length) throw new AggregateError(errors, message);
 }
 

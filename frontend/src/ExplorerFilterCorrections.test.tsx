@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { StyleFilterPanel, StyleFilterSheet } from "./pages/StyleFilters";
-import { BreweryFilterPanel, BreweryFilterSheet } from "./pages/BreweryFilters";
+import { BreweryFilterSheet } from "./pages/BreweryFilters";
 import CountFilter, { canonicalCount } from "./pages/CountFilter";
 import { emptyFilters } from "./pages/styleState";
 import { emptyFilters as breweryFilters } from "./pages/breweryState";

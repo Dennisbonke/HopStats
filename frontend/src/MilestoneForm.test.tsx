@@ -1,3 +1,4 @@
+import { parseRequestBody } from "./testUtils";
 import {
   cleanup,
   fireEvent,
@@ -89,7 +90,7 @@ test("creation form validates target and submits calendar year metric mapping", 
   const request = fetchMock.mock.calls.find(
     ([url]) => url === "/api/v1/milestones",
   );
-  expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+  expect(parseRequestBody(request?.[1]?.body)).toEqual({
     name: "2027 discoveries",
     metric: "discoveries",
     goal_type: "calendar_year",
@@ -102,17 +103,15 @@ test("creation form validates target and submits calendar year metric mapping", 
 });
 
 test("editing a legacy unique_beers milestone preserves its metric unless changed", async () => {
-  const fetchMock = vi.fn(
-    async (input: RequestInfo | URL, _init?: RequestInit) => {
-      if (input === "/api/v1/auth/csrf")
-        return { ok: true, status: 200 } as Response;
-      return {
-        ok: true,
-        status: 200,
-        json: async () => response({ metric: "unique_beers" }),
-      } as Response;
-    },
-  );
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    if (input === "/api/v1/auth/csrf")
+      return { ok: true, status: 200 } as Response;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => response({ metric: "unique_beers" }),
+    } as Response;
+  });
   vi.stubGlobal("fetch", fetchMock);
   const legacy = response({
     metric: "unique_beers",
@@ -139,7 +138,9 @@ test("editing a legacy unique_beers milestone preserves its metric unless change
   const request = fetchMock.mock.calls.find(
     ([url]) => url === "/api/v1/milestones/8",
   );
-  expect(JSON.parse(String(request?.[1]?.body)).metric).toBe("unique_beers");
+  expect(parseRequestBody(request?.[1]?.body)).toMatchObject({
+    metric: "unique_beers",
+  });
 });
 
 test("form blocks zero target and clears fields irrelevant to goal type", () => {

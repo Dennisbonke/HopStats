@@ -6,6 +6,7 @@ import {
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  type Location,
   Link,
   useLocation,
   useParams,
@@ -117,7 +118,7 @@ function ResourceError({
 }
 export default function ExplorerBeerDetail() {
   const { beerId = "" } = useParams();
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const explicitHistoryRequest = useRef<string | null>(null);
   useEffect(() => {

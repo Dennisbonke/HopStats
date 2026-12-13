@@ -1,4 +1,4 @@
-import { apiFetch, ApiError } from "./client";
+import { apiFetch, ApiError, readApiJson } from "./client";
 
 export type ExploreEntity = { id: number; name: string };
 
@@ -179,15 +179,15 @@ export async function fetchExploreStyles(
 ): Promise<ExploreStylesResponse> {
   const response = await apiFetch(`/api/v1/explore/styles?${params}`);
   if (!response.ok) throw new ApiError(response.status);
-  return response.json();
+  return readApiJson(response);
 }
 export async function fetchStyleDetail(id: string): Promise<StyleDetail> {
   const response = await apiFetch(`/api/v1/explore/styles/${id}`);
   if (!response.ok) throw new ApiError(response.status);
-  return response.json();
+  return readApiJson(response);
 }
 export async function fetchStyleBounds(): Promise<{ abv_max: number }> {
   const response = await apiFetch("/api/v1/explore/style-bounds");
   if (!response.ok) throw new ApiError(response.status);
-  return response.json();
+  return readApiJson(response);
 }

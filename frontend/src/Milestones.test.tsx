@@ -1,3 +1,4 @@
+import { fetchInputUrl } from "./testUtils";
 import {
   cleanup,
   fireEvent,
@@ -107,7 +108,7 @@ test("overview renders status counts, filters, period-ended status, and clamps v
 test("overview handles empty, error, retry, and archived filter", async () => {
   let requests = 0;
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    if (String(input).includes("archived=true")) {
+    if (fetchInputUrl(input).includes("archived=true")) {
       return {
         ok: true,
         json: async () => ({ milestones: [milestone(9, "archived")] }),
@@ -151,7 +152,7 @@ test("archived filtering preserves summary counts and period-ended filtering wor
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => ({
     ok: true,
     json: async () => ({
-      milestones: String(input).includes("archived=true")
+      milestones: fetchInputUrl(input).includes("archived=true")
         ? [milestone(6, "archived")]
         : nonArchived,
     }),

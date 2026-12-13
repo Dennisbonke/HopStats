@@ -95,11 +95,11 @@ export default function MilestoneDetail() {
     } finally {
       setLoading(false);
     }
-  }, [id, retry]);
+  }, [id]);
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, retry]);
 
   async function archive(archived: boolean) {
     if (!milestone) return;
@@ -335,9 +335,9 @@ export default function MilestoneDetail() {
         <MilestoneFormDialog
           milestone={milestone}
           onClose={() => setShowForm(false)}
-          onSaved={async () => {
+          onSaved={() => {
             setShowForm(false);
-            await refresh();
+            void refresh();
           }}
         />
       )}

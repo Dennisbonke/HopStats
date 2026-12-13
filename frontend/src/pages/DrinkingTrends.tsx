@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -86,10 +86,8 @@ export default function DrinkingTrendsView({
     useState<TrendResult | null>(null);
   const [distributionFailure, setDistributionFailure] =
     useState<TrendFailure | null>(null);
-  const requestedRange = useMemo(
-    () => (range && year !== null ? yearIntersection(range, year) : null),
-    [range?.start, range?.end, year],
-  );
+  const requestedRange =
+    range && year !== null ? yearIntersection(range, year) : null;
   const requestKey = requestedRange
     ? `${requestedRange.start}/${requestedRange.end}`
     : null;

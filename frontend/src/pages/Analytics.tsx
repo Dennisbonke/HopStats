@@ -6,6 +6,8 @@ import type {
   ReactNode,
 } from "react";
 import {
+  type Location,
+  NavigationType,
   useLocation,
   useNavigationType,
   useSearchParams,
@@ -152,8 +154,8 @@ function initialParams(search: URLSearchParams) {
       invalid: true,
     };
   return {
-    period: (period ?? "this_year") as Period,
-    granularity: (granularity ?? "auto") as Granularity,
+    period: period ?? "this_year",
+    granularity: granularity ?? "auto",
     ...(start && end ? { start, end } : currentYearPeriod()),
     invalid: false,
   };
@@ -297,7 +299,7 @@ function ExactTooltip({
 
 export default function Analytics() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const navigationType = useNavigationType();
   const locationSearch = new URLSearchParams(location.search);
   const locationFilters = initialParams(locationSearch);
@@ -319,7 +321,7 @@ export default function Analytics() {
       searchParams.get("metric") ?? "",
     );
   const layoutDebug = searchParams.get("debugLayout") === "1";
-  const initial = useMemo(() => initialParams(searchParams), []);
+  const [initial] = useState(() => initialParams(searchParams));
   const [period, setPeriod] = useState<Period>(initial.period);
   const [granularity, setGranularity] = useState<Granularity>(
     initial.granularity,
@@ -341,13 +343,9 @@ export default function Analytics() {
   const [data, setData] = useState<CheckinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const requestSequence = useRef(0);
   const mode =
     searchParams.get("mode") === "cumulative" ? "cumulative" : "activity";
   const selection = readAnalyticsSelection(searchParams, view, mode);
-  const [loadedRequest, setLoadedRequest] = useState<URLSearchParams | null>(
-    null,
-  );
 
   function chooseSelection(next: AnalyticsSelection | null, replace = false) {
     const params = new URLSearchParams(searchParams);
@@ -403,7 +401,7 @@ export default function Analytics() {
   // React Router exposes the POP URL before the restoration effect updates the
   // controlled filters. Do not canonicalize or fetch from stale values meanwhile.
   const popFiltersPending =
-    navigationType === "POP" &&
+    navigationType === NavigationType.Pop &&
     (period !== locationFilters.period ||
       granularity !== locationFilters.granularity ||
       start !== locationFilters.start ||
@@ -528,25 +526,38 @@ export default function Analytics() {
       : !needsAllRangeBootstrap && !needsTrendsAllRangeBootstrap && pageRange
         ? { start: pageRange.start, end: pageRange.end }
         : null;
-  const requestParams = useMemo(
-    () =>
-      makeApiParams(
+  const requestStart = requestRange?.start;
+  const requestEnd = requestRange?.end;
+  const hasRequestRange = requestRange !== null;
+  // The committed charts are tied to the rendering context and range phase,
+  // even when a view change or the All-time bootstrap reuses the same URL.
+  const request = useMemo(
+    () => ({
+      params: makeApiParams(
         period,
-        requestRange?.start ?? start,
-        requestRange?.end ?? end,
+        requestStart ?? start,
+        requestEnd ?? end,
         requestGranularity,
-        requestRange !== null,
+        hasRequestRange,
       ),
+      view,
+      allRangeLoaded,
+      hasRequestRange,
+    }),
     [
       period,
       start,
       end,
       requestGranularity,
-      requestRange?.start,
-      requestRange?.end,
+      requestStart,
+      requestEnd,
+      hasRequestRange,
       view,
       allRangeLoaded,
     ],
+  );
+  const [loadedRequest, setLoadedRequest] = useState<typeof request | null>(
+    null,
   );
 
   useEffect(() => {
@@ -640,7 +651,7 @@ export default function Analytics() {
   ]);
 
   useEffect(() => {
-    if (navigationType !== "POP") return;
+    if (navigationType !== NavigationType.Pop) return;
     const parsed = initialParams(new URLSearchParams(location.search));
     setPeriod(parsed.period);
     setGranularity(parsed.granularity);
@@ -712,44 +723,31 @@ export default function Analytics() {
   }, [invalidZoom, searchParams, setSearchParams, popFiltersPending]);
 
   useEffect(() => {
-    const requestId = ++requestSequence.current;
-    if (popFiltersPending) {
-      return () => {
-        if (requestSequence.current === requestId) requestSequence.current++;
-      };
-    }
-    if (view === "trends" && period !== "all") {
+    if (popFiltersPending) return;
+    if (
+      request.view === "trends" &&
+      (period !== "all" || allRangeLoadedForPeriod)
+    ) {
       setLoading(false);
       setError(null);
-      return () => {
-        if (requestSequence.current === requestId) requestSequence.current++;
-      };
-    }
-    if (view === "trends" && period === "all" && allRangeLoadedForPeriod) {
-      setLoading(false);
-      setError(null);
-      return () => {
-        if (requestSequence.current === requestId) requestSequence.current++;
-      };
+      return;
     }
     if (invalidRange) {
       setData(null);
       setLoading(false);
       setError(null);
-      return () => {
-        if (requestSequence.current === requestId) requestSequence.current++;
-      };
+      return;
     }
     const controller = new AbortController();
     setLoading(true);
     setError(null);
     setData(null);
-    fetchCheckinAnalytics(requestParams, controller.signal)
+    fetchCheckinAnalytics(request.params, controller.signal)
       .then((result) => {
-        if (requestSequence.current === requestId) {
+        if (!controller.signal.aborted) {
           setData(result);
-          setLoadedRequest(requestParams);
-          if (period === "all" && requestRange === null) {
+          setLoadedRequest(request);
+          if (period === "all" && !request.hasRequestRange) {
             setAllRangeLoaded(true);
             setAllRange(
               result.start && result.end
@@ -760,7 +758,7 @@ export default function Analytics() {
         }
       })
       .catch((requestError: unknown) => {
-        if (requestSequence.current === requestId) {
+        if (!controller.signal.aborted) {
           setError(
             requestError instanceof AnalyticsApiError
               ? requestError.message
@@ -769,19 +767,15 @@ export default function Analytics() {
         }
       })
       .finally(() => {
-        if (requestSequence.current === requestId) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      controller.abort();
-      if (requestSequence.current === requestId) requestSequence.current++;
-    };
+    return () => controller.abort();
   }, [
     period,
     start,
     end,
     invalidRange,
-    requestParams,
-    view,
+    request,
     allRangeLoadedForPeriod,
     popFiltersPending,
   ]);
@@ -957,7 +951,7 @@ export default function Analytics() {
     !invalidRange &&
     !error &&
     data !== null &&
-    loadedRequest === requestParams &&
+    loadedRequest === request &&
     !needsAllRangeBootstrap &&
     !locationFilters.invalid &&
     !invalidView;

@@ -83,6 +83,47 @@ cd frontend && npm run lint && npm run format && npm run typecheck && npm test &
 The acceptance checks also validate the weekly Dependabot configuration in
 `.github/dependabot.yml`.
 
+### Frontend linting
+
+Run `npm run lint` from `frontend/`. The flat ESLint configuration uses
+`@eslint/js`, `typescript-eslint` and `eslint-plugin-react-hooks` and fails on
+warnings or unused disable directives. It covers application code, hooks,
+API clients, utilities, Vitest tests and setup, Playwright specs and fixtures,
+and authored tooling including ESLint, PostCSS, Vite, Vitest and Playwright
+configuration.
+
+- All TypeScript files use the type-checked recommended rules and
+  `tsconfig.eslint.json`. The lint project includes test and tooling files
+  without adding them to the production build projects. JavaScript tooling
+  uses ESLint's recommended JavaScript rules.
+- React sources enforce `rules-of-hooks` and `exhaustive-deps` as errors. The
+  configuration selects those two rules from the plugin's recommended preset.
+- Source files use browser globals. Node tooling uses Node globals, and
+  Playwright tests can also refer to the browser in page callbacks. Vitest
+  tests import their test APIs and can use synchronous implementations of
+  promise-returning mocks without triggering `require-await`.
+- ESLint ignores its default dependency and Git directories, `dist/`,
+  `coverage/`, `playwright-report/`, `test-results/`, and the generated
+  `vite.config.js` and `vite.config.d.ts`. Keep rule suppressions local to
+  the affected expression and state why the rule is inapplicable.
+
+Use Node 22.13 or newer in the Node 22 line for ESLint 10. TypeScript 7.0.2
+still runs the build and application typecheck through the
+`typescript-native` alias. Type-aware ESLint uses Microsoft's TypeScript 6
+compatibility package because TypeScript 7.0 lacks the compiler API the
+stable parser requires. Keep both versions compatible when updating the
+lockfile and use `npm ci` to install it.
+
+On the 2 GB Raspberry Pi 4B, the full lint run took about two minutes and
+used about 1 GiB of peak memory. Run frontend checks sequentially on the Pi.
+For a focused local check, pass file paths to `npm exec -- eslint` with
+`--max-warnings 0`.
+
+ESLint checks code patterns, `npm run typecheck` checks the application
+project with the compiler, and `npm run format` checks formatting with
+Prettier. CI runs all three along with the build, Vitest and the existing
+multi-browser Playwright suite. This linting work is standalone technical debt.
+
 ## M5 authentication and deployment
 
 The first migration adds nullable password credentials to existing users and separate `auth_sessions`,

@@ -36,7 +36,10 @@ export function calendarWeeks(
   const dayCount =
     (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86_400_000;
   const leading = (mondayIndex(year, 0, 1) - weekStart + 7) % 7;
-  const cells: Array<string | null> = Array(leading).fill(null);
+  const cells: Array<string | null> = Array.from(
+    { length: leading },
+    () => null,
+  );
   for (let day = 1; day <= dayCount; day++) cells.push(isoDate(year, 0, day));
   while (cells.length % 7) cells.push(null);
   return Array.from({ length: cells.length / 7 }, (_, week) =>

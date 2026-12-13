@@ -270,9 +270,7 @@ export default function WeekdayHourHeatmap({
         aria-rowcount={8}
         aria-colcount={25}
         onBlur={(event) => {
-          if (
-            !event.currentTarget.contains(event.relatedTarget as Node | null)
-          ) {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
             if (previewSource.current === "keyboard") {
               previewSource.current = null;
               setPreviewed(null);

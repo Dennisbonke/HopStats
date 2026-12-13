@@ -87,9 +87,10 @@ test.each(["page", "context"] as const)(
         { items: ["Netherlands"], unknown_available: false },
       ],
     ] as const) {
+      const expectedJson: unknown = expect.objectContaining(json);
       expect(await respond(path, scope), path).toEqual({
         status: 200,
-        json: expect.objectContaining(json),
+        json: expectedJson,
       });
     }
     // Missing endpoints and unknown detail IDs must stay visible as failures.

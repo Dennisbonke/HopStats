@@ -1,3 +1,4 @@
+import { parseRequestBody } from "./testUtils";
 import {
   cleanup,
   fireEvent,
@@ -140,7 +141,7 @@ test("completed milestones remain editable and display recalculated backend data
       if (input === "/api/v1/auth/csrf")
         return { ok: true, status: 200 } as Response;
       if (init?.method === "PATCH") {
-        const body = JSON.parse(String(init.body)) as { target: number };
+        const body = parseRequestBody(init.body) as { target: number };
         current = milestone({
           ...current,
           target: body.target,
@@ -182,9 +183,8 @@ test("archive and restore refresh the milestone from the API", async () => {
       if (input === "/api/v1/auth/csrf")
         return { ok: true, status: 200 } as Response;
       if (init?.method === "PATCH") {
-        const archived = (
-          JSON.parse(String(init.body)) as { archived: boolean }
-        ).archived;
+        const archived = (parseRequestBody(init.body) as { archived: boolean })
+          .archived;
         item = milestone({
           ...item,
           archived_at: archived ? "2026-01-03T00:00:00Z" : null,

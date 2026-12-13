@@ -826,12 +826,7 @@ async function visibleBarPoint(bar: Locator) {
       "Input point must hit the intended visible bar",
     ).toBe(true);
   }).toPass({ timeout: 5000 });
-  const bounds = box! as {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  };
+  const bounds = box!;
   return {
     x: bounds.x + bounds.width / 2,
     y: bounds.y + bounds.height / 2,
@@ -2790,7 +2785,7 @@ for (const colorScheme of ["light", "dark"] as const) {
           const targetY = edge === "top" ? 18 : viewport.height - 18;
           await page.evaluate(
             ({ currentY, targetY }) => window.scrollBy(0, currentY - targetY),
-            { currentY: barBox!.y + barBox!.height / 2, targetY },
+            { currentY: barBox.y + barBox.height / 2, targetY },
           );
           await expect
             .poll(async () => {
@@ -2801,8 +2796,8 @@ for (const colorScheme of ["light", "dark"] as const) {
           expect(barBox).not.toBeNull();
         }
         const pointer = {
-          x: barBox!.x + barBox!.width / 2,
-          y: barBox!.y + barBox!.height / 2,
+          x: barBox.x + barBox.width / 2,
+          y: barBox.y + barBox.height / 2,
         };
         await page.mouse.move(pointer.x, pointer.y);
         const tooltip = page
@@ -3709,9 +3704,12 @@ async function expectReportingDateContainment(page: Page) {
       rect.right -
       parseFloat(style.borderRightWidth) -
       parseFloat(style.paddingRight);
-    const fields = Array.from(card.children).map((field) =>
-      field.getBoundingClientRect().toJSON(),
-    );
+    const bounds = (element: Element) => {
+      const { left, right, top, bottom, width } =
+        element.getBoundingClientRect();
+      return { left, right, top, bottom, width };
+    };
+    const fields = Array.from(card.children).map(bounds);
     return {
       contentLeft,
       contentRight,
@@ -3735,8 +3733,8 @@ async function expectReportingDateContainment(page: Page) {
           }).format(new Date(`${input.value}T12:00:00`));
           return {
             label: input.getAttribute("aria-label"),
-            rect: input.getBoundingClientRect().toJSON(),
-            cell: cell.getBoundingClientRect().toJSON(),
+            rect: bounds(input),
+            cell: bounds(cell),
             others: fields.filter((_, index) => card.children[index] !== cell),
             boxSizing: inputStyle.boxSizing,
             appearance: inputStyle.appearance,

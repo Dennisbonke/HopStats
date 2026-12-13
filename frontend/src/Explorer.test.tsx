@@ -854,7 +854,7 @@ test.each([
     await user.tab();
     await waitFor(() => expect(requests).toHaveLength(count + 1));
     const changed = new URL(
-      screen.getByLabelText("Current URL").textContent!,
+      screen.getByLabelText("Current URL").textContent,
       "http://localhost",
     );
     expect(changed.searchParams.has("page")).toBe(false);
@@ -981,7 +981,7 @@ test.each(["ABV", "My rating"])(
   (label) => {
     const low = label === "ABV" ? "abv_min" : "rating_min";
     const high = label === "ABV" ? "abv_max" : "rating_max";
-    const onChange = vi.fn();
+    const onChange = vi.fn<(filters: Filters) => void>();
     const panel = (value: Filters) => (
       <FilterPanel
         value={value}

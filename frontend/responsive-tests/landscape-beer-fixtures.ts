@@ -1,7 +1,4 @@
-import {
-  optionResponse,
-  stubExplorerOptions,
-} from "./explorer-option-fixtures";
+import { stubExplorerOptions } from "./explorer-option-fixtures";
 import type { Page } from "@playwright/test";
 export const beer = {
   id: 1,

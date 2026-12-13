@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  type Location,
   MemoryRouter,
   Route,
   Routes,
@@ -60,7 +61,7 @@ const mockApi = (
 
 function Navigation() {
   const navigate = useNavigate();
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   return (
     <>
       <output aria-label="URL">{location.pathname + location.search}</output>
@@ -71,7 +72,7 @@ function Navigation() {
 }
 
 function Detail() {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   return (
     <p>
       {detailReturn(

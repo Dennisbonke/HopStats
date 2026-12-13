@@ -12,6 +12,7 @@ import {
   type CleanupTiming,
 } from "../responsive-tests/api-fixtures";
 import CleanupReporter from "../responsive-tests/cleanup-reporter";
+import { asArray, asRecord } from "./utils/unknown";
 
 function deferred() {
   let resolve!: () => void;
@@ -35,7 +36,10 @@ function context(pages: Partial<Page>[], close = vi.fn(async () => {})) {
   return Object.assign(new EventEmitter(), {
     pages: () => pages,
     close,
-  }) as unknown as BrowserContext & EventEmitter;
+  }) as unknown as Omit<BrowserContext, "close"> &
+    EventEmitter & {
+      close: typeof close;
+    };
 }
 function page(goto: Page["goto"]): Partial<Page> {
   return {
@@ -110,13 +114,16 @@ test("one failed context does not prevent another context from completing cleanu
     timing(),
   ).then(
     () => undefined,
-    (error) => error,
+    (error: unknown) => error,
   );
   expect(secondGoto).toHaveBeenCalledOnce();
   gate.resolve();
   const error = await cleanup;
   expect(error).toBeInstanceOf(AggregateError);
-  expect(String(error.errors[0])).toContain("Failed to unload API pages");
+  if (!(error instanceof AggregateError))
+    throw new Error("Missing cleanup error");
+  const causes: unknown[] = error.errors;
+  expect(String(causes[0])).toContain("Failed to unload API pages");
   expect(first.close).toHaveBeenCalledOnce();
   expect(second.close).toHaveBeenCalledOnce();
   expect(first.eventNames()).toEqual([]);
@@ -167,8 +174,8 @@ test("timing reporter emits one aggregate with cleanup separated from other work
   try {
     reporter.onEnd({ duration: 1600 } as FullResult);
     expect(log).toHaveBeenCalledOnce();
-    const summary = JSON.parse(
-      log.mock.calls[0][0].replace("[responsive-timing] ", ""),
+    const summary: unknown = JSON.parse(
+      String(log.mock.calls[0][0]).replace("[responsive-timing] ", ""),
     );
     expect(summary).toEqual({
       suite_wall_s: 1.6,
@@ -230,19 +237,22 @@ test("profiling retains only the slowest 20 instances while counting every speci
   try {
     reporter.onEnd({ duration: 200000 } as FullResult);
     expect(log).toHaveBeenCalledOnce();
-    const summary = JSON.parse(
-      log.mock.calls[0][0].replace("[responsive-timing] ", ""),
+    const summary = asRecord(
+      JSON.parse(
+        String(log.mock.calls[0][0]).replace("[responsive-timing] ", ""),
+      ),
     );
-    expect(summary.slowest_tests).toHaveLength(20);
-    expect(summary.slowest_tests[0]).toMatchObject({
+    const slowest = asArray(summary?.slowest_tests);
+    expect(slowest).toHaveLength(20);
+    expect(slowest?.[0]).toMatchObject({
       title: "scenario 24",
       worker_s: 25,
     });
-    expect(summary.slowest_tests.at(-1)).toMatchObject({
+    expect(slowest?.at(-1)).toMatchObject({
       title: "scenario 5",
       worker_s: 6,
     });
-    expect(summary.specifications).toEqual([
+    expect(summary?.specifications).toEqual([
       {
         file: "a.spec.ts",
         tests: 16,
@@ -262,7 +272,7 @@ test("profiling retains only the slowest 20 instances while counting every speci
         },
       },
     ]);
-    expect(summary.suite_wall_s).toBe(200);
+    expect(summary?.suite_wall_s).toBe(200);
   } finally {
     log.mockRestore();
   }

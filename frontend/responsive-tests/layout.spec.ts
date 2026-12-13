@@ -178,7 +178,8 @@ for (const [group, indexes] of [
         const heading = page.locator("main h2").first();
         if (await heading.count()) {
           const bounds = await heading.boundingBox();
-          expect(bounds?.x! + bounds?.width!).toBeLessThanOrEqual(width + 1);
+          expect(bounds).not.toBeNull();
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
         }
         if (width === 390 && route === "/") {
           await page.screenshot({

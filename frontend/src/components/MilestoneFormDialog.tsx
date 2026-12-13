@@ -189,7 +189,10 @@ export default function MilestoneFormDialog({
             Close
           </Button>
         </div>
-        <form className="milestone-form" onSubmit={submit}>
+        <form
+          className="milestone-form"
+          onSubmit={(event) => void submit(event)}
+        >
           <label>
             Name
             <input

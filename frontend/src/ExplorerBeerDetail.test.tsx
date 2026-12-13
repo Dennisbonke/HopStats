@@ -136,10 +136,11 @@ function show(url = "/explore/beers/1") {
     </MemoryRouter>,
   );
 }
+const scrollIntoView = vi.fn<HTMLElement["scrollIntoView"]>();
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
-    () => {},
+    scrollIntoView,
   );
   sessionStorage.clear();
   vi.stubGlobal(
@@ -482,7 +483,7 @@ test("pending history retains list and controls, hides stale content, and focuse
   expect(
     screen.getByRole("heading", { name: "Check-in history" }),
   ).toHaveFocus();
-  expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({
+  expect(scrollIntoView).toHaveBeenCalledWith({
     behavior: "instant",
     block: "start",
   });

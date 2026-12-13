@@ -143,10 +143,12 @@ export default function App() {
     return (
       <Login
         onLogin={() => {
-          void fetchCurrentUser().then((currentUser) => {
-            setUser(currentUser);
-            setAuthState(currentUser ? "authenticated" : "anonymous");
-          });
+          fetchCurrentUser()
+            .then((currentUser) => {
+              setUser(currentUser);
+              setAuthState(currentUser ? "authenticated" : "anonymous");
+            })
+            .catch(() => setAuthState("error"));
         }}
       />
     );
