@@ -1,3 +1,8 @@
+import { DrilldownOrigin } from "../components/Drilldown";
+import {
+  cataloguePopulationModified,
+  readDrilldown,
+} from "../utils/checkinDrilldown";
 import { asRecord } from "../utils/unknown";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -136,6 +141,11 @@ export default function ExplorerBeers() {
   const page = selectedPage(searchParams.get("page"));
   const urlStateKey = searchParams.toString();
   const filters = readFilters(searchParams);
+  const drilldown = readDrilldown(searchParams, "beers");
+  const currentPopulation = new URLSearchParams(
+    querySearch.trim() ? { search: querySearch.trim() } : {},
+  );
+  writeFilters(currentPopulation, filters);
   const styleFilterError = readStyleIdFilter(searchParams).error;
   const pageSize = Math.min(
     100,
@@ -424,6 +434,13 @@ export default function ExplorerBeers() {
       className="explorer-catalogue"
       aria-labelledby="explore-beers-title"
     >
+      <DrilldownOrigin
+        drilldown={drilldown}
+        modified={cataloguePopulationModified(
+          drilldown?.original ?? null,
+          currentPopulation,
+        )}
+      />
       {completionReturn?.split("?")[0] === STYLE_COMPLETION_PATH && (
         <Link className="return-link" to={completionReturn}>
           ← Back to style completion

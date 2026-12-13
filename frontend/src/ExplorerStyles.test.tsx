@@ -1,3 +1,4 @@
+import { drilldownLink } from "./utils/checkinDrilldown";
 import {
   act,
   cleanup,
@@ -124,7 +125,10 @@ test("catalogue metadata, default sorting, search, sorting and pagination use UR
   const user = userEvent.setup();
   show();
   await screen.findAllByText(item.name);
-  expect(fetchExploreStyles).toHaveBeenCalledWith(expect.any(URLSearchParams));
+  expect(fetchExploreStyles).toHaveBeenCalledWith(
+    expect.any(URLSearchParams),
+    expect.any(AbortSignal),
+  );
   expect(vi.mocked(fetchExploreStyles).mock.calls[0][0].get("sort")).toBe(
     "unique_beers_desc",
   );
@@ -267,7 +271,23 @@ test("detail statistics and semantic cross-entity links", async () => {
   expect(screen.getByText("0.00")).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: "Explore all 2 beers" }),
-  ).toHaveAttribute("href", "/explore/beers?style_id=2");
+  ).toHaveAttribute(
+    "href",
+    expect.stringContaining("/explore/beers?style_id=2&"),
+  );
+  expect(
+    screen.getByRole("link", { name: "Explore total check-ins" }),
+  ).toHaveAttribute(
+    "href",
+    expect.stringContaining("/explore/checkins?style_id=2&"),
+  );
+  const rated =
+    screen
+      .getByRole("link", { name: "Explore rated check-ins" })
+      .getAttribute("href") ?? "";
+  expect(
+    new URL(rated, window.location.origin).searchParams.get("rating_min"),
+  ).toBe("0");
   expect(screen.getByRole("link", { name: "Top beer" })).toHaveAttribute(
     "href",
     expect.stringContaining("/explore/beers/5?returnTo="),
@@ -440,4 +460,57 @@ test("invalid count edits keep pagination and committed requests unchanged", asy
     "page=2&min_checkins=5",
   );
   expect(fetchExploreStyles).toHaveBeenCalledTimes(calls);
+});
+
+test("restores discovery filters, preserves origin after edits, and clears the reporting scope", async () => {
+  const catalogue = "styles";
+  const origin = "/analytics?period=last_year&granularity=month";
+  show(
+    drilldownLink({
+      source: "analytics",
+      returnTo: origin,
+      label: "New styles",
+      metric: catalogue,
+      destination: catalogue,
+      range: "period",
+      scope: {
+        start: "2026-03-29",
+        end: "2026-03-30",
+        timezone: "Europe/Amsterdam",
+        discovery: "new",
+      },
+    }),
+  );
+  await screen.findAllByText(item.name);
+  expect(screen.getByLabelText("Period start")).toHaveValue("2026-03-29");
+  expect(screen.getByLabelText("Period end")).toHaveValue("2026-03-30");
+  expect(screen.getByLabelText("Discovery")).toHaveValue("new");
+  expect(
+    screen.getByRole("link", { name: /Back to Analytics/ }),
+  ).toHaveAttribute("href", origin);
+  expect(
+    screen.getByRole("button", { name: /Remove Newly discovered/ }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Current filters differ/)).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Discovery"), {
+    target: { value: "previous" },
+  });
+  await waitFor(() => {
+    const request = vi.mocked(fetchExploreStyles).mock.lastCall?.[0];
+    expect(request?.get("discovery")).toBe("previous");
+    expect(request?.get("start")).toBe("2026-03-29");
+    expect(request?.has("original")).toBe(false);
+  });
+  expect(screen.getByText(/Current filters differ/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear all filters" }));
+  await waitFor(() => {
+    const request = vi.mocked(fetchExploreStyles).mock.lastCall?.[0];
+    expect(request?.has("start")).toBe(false);
+    expect(request?.has("end")).toBe(false);
+    expect(request?.has("discovery")).toBe(false);
+  });
+  expect(
+    screen.getByRole("link", { name: /Back to Analytics/ }),
+  ).toHaveAttribute("href", origin);
 });

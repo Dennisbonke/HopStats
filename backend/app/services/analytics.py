@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..db import begin_sqlite_transaction
 from ..local_calendar import local_checkin_time
-from ..models import Checkin
+from ..models import Beer, Checkin
 from ..schemas.analytics import (
     AnalyticsBucket,
     AnalyticsSummary,
@@ -20,6 +20,7 @@ from ..schemas.analytics import (
 )
 from .checkin_freshness import checkin_export_freshness
 from .checkin_population import discovery_rank, local_bucket, local_weekday, utc_boundary
+from .entity_population import entity_discovery_summary
 
 
 class AnalyticsValidationError(ValueError):
@@ -112,6 +113,7 @@ class AnalyticsService:
         except (ZoneInfoNotFoundError, ValueError):
             raise AnalyticsValidationError("timezone must be a valid IANA timezone") from None
 
+        begin_sqlite_transaction(self.session)
         today = datetime.now(tz).date()
         if start is None:
             earliest, latest = self.session.execute(
@@ -240,6 +242,12 @@ class AnalyticsService:
             cumulative_baseline_checkins=baseline_total,
             cumulative_baseline_discoveries=baseline_new,
             buckets=output,
+            breweries=entity_discovery_summary(
+                self.session, user_id, Beer.brewery_id, start_utc, end_utc
+            ),
+            styles=entity_discovery_summary(
+                self.session, user_id, Beer.style_id, start_utc, end_utc
+            ),
         )
 
     def drinking_trends(

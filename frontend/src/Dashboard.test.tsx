@@ -636,3 +636,55 @@ test("distinguishes dashboard style completion loading, unavailable catalogue, a
     screen.getByRole("button", { name: "Retry style completion" }),
   ).toBeVisible();
 });
+
+test("links exact lifetime populations and the six-month discovery population", async () => {
+  renderDashboard(makeFetchMock());
+  for (const [name, destination] of [
+    ["Unique beers", "beers"],
+    ["Total check-ins", "checkins"],
+    ["Unique breweries", "breweries"],
+    ["Unique styles", "styles"],
+  ]) {
+    const link = await screen.findByRole("link", { name });
+    const url = new URL(
+      link.getAttribute("href") ?? "",
+      window.location.origin,
+    );
+    expect(url.pathname).toBe(`/explore/${destination}`);
+    expect(url.searchParams.get("from")).toBe("/");
+    expect(url.searchParams.get("start")).toBeNull();
+    expect(url.searchParams.get("end")).toBeNull();
+  }
+  const link = await screen.findByRole("link", { name: /^17 discoveries$/ });
+  const url = new URL(link.getAttribute("href") ?? "", window.location.origin);
+  expect(url.pathname).toBe("/explore/checkins");
+  expect(url.searchParams.get("activity")).toBe("discoveries");
+  expect(url.searchParams.get("start")).toBe(sixMonthRange().start);
+  expect(url.searchParams.get("end")).toBe(sixMonthRange().end);
+  expect(screen.getByRole("link", { name: /rated check-ins/ })).toHaveAttribute(
+    "href",
+    expect.stringContaining("rating_min=0"),
+  );
+});
+
+test("keeps unavailable or empty lifetime metrics readable without links", async () => {
+  const empty = {
+    ...dashboard,
+    total_checkins: 0,
+    unique_beers: 0,
+    unique_styles: 0,
+    unique_breweries: 0,
+    rated_checkins: 0,
+  };
+  renderDashboard(makeFetchMock({ dashboard: empty }));
+  await screen.findByText("0 rated check-ins");
+  for (const name of [
+    "Total check-ins",
+    "Unique beers",
+    "Unique styles",
+    "Unique breweries",
+  ]) {
+    expect(screen.getByRole("heading", { name })).toBeVisible();
+    expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+  }
+});

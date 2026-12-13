@@ -1,3 +1,4 @@
+import { DrilldownLink, useDrilldownScroll } from "../components/Drilldown";
 import {
   lazy,
   Suspense,
@@ -169,12 +170,14 @@ function MetricCard({
   value,
   detail,
   delta,
+  titleLink,
   primary = false,
 }: {
   title: string;
   value: string;
   detail?: string;
   delta?: number | null;
+  titleLink?: ReactNode;
   primary?: boolean;
 }) {
   const deltaState =
@@ -196,7 +199,7 @@ function MetricCard({
       as="article"
       className={`dashboard-metric-card${primary ? " primary" : ""}`}
     >
-      <h2>{title}</h2>
+      <h2>{titleLink ?? title}</h2>
       <strong>{value}</strong>
       {detail && <p>{detail}</p>}
       {deltaState && (
@@ -630,6 +633,7 @@ export default function Dashboard() {
   );
   const chart = useDashboardResource(loadChart);
   const data = dashboard.data;
+  useDrilldownScroll(Boolean(data) && !chart.loading);
   const hasCheckins: boolean | null = data
     ? Boolean(data.freshness.checkins_last_imported_at) ||
       data.total_checkins > 0
@@ -652,6 +656,21 @@ export default function Dashboard() {
       <section className="dashboard-primary" aria-label="Lifetime statistics">
         <MetricCard
           title="Unique beers"
+          titleLink={
+            <DrilldownLink
+              count={data?.unique_beers ?? 0}
+              selection={{
+                source: "dashboard",
+                destination: "beers",
+                metric: "beers",
+                label: "Unique beers · lifetime",
+                scope: {},
+                range: "cumulative",
+              }}
+            >
+              Unique beers
+            </DrilldownLink>
+          }
           value={data ? count(data.unique_beers, hasCheckins === true) : "—"}
           detail="Distinct beers checked in"
           delta={data?.import_deltas?.unique_beers}
@@ -659,6 +678,21 @@ export default function Dashboard() {
         />
         <MetricCard
           title="Total check-ins"
+          titleLink={
+            <DrilldownLink
+              count={data?.total_checkins ?? 0}
+              selection={{
+                source: "dashboard",
+                destination: "checkins",
+                metric: "checkins",
+                label: "Total check-ins · lifetime",
+                scope: {},
+                range: "cumulative",
+              }}
+            >
+              Total check-ins
+            </DrilldownLink>
+          }
           value={data ? count(data.total_checkins, hasCheckins === true) : "—"}
           detail="Your imported history"
           delta={data?.import_deltas?.total_checkins}
@@ -666,6 +700,21 @@ export default function Dashboard() {
         />
         <MetricCard
           title="Unique breweries"
+          titleLink={
+            <DrilldownLink
+              count={data?.unique_breweries ?? 0}
+              selection={{
+                source: "dashboard",
+                destination: "breweries",
+                metric: "breweries",
+                label: "Unique breweries · lifetime",
+                scope: {},
+                range: "cumulative",
+              }}
+            >
+              Unique breweries
+            </DrilldownLink>
+          }
           value={
             data ? count(data.unique_breweries, hasCheckins === true) : "—"
           }
@@ -675,6 +724,21 @@ export default function Dashboard() {
         />
         <MetricCard
           title="Unique styles"
+          titleLink={
+            <DrilldownLink
+              count={data?.unique_styles ?? 0}
+              selection={{
+                source: "dashboard",
+                destination: "styles",
+                metric: "styles",
+                label: "Unique styles · lifetime",
+                scope: {},
+                range: "cumulative",
+              }}
+            >
+              Unique styles
+            </DrilldownLink>
+          }
           value={data ? count(data.unique_styles, hasCheckins === true) : "—"}
           detail="Across your check-ins"
           delta={data?.import_deltas?.unique_styles}
@@ -724,6 +788,8 @@ export default function Dashboard() {
           availabilityLoading={dashboard.loading}
           currentMonth={range.currentMonth}
           endDate={range.end}
+          startDate={range.start}
+          timezone={dashboardTimezone}
         />
       </Suspense>
 
@@ -743,9 +809,22 @@ export default function Dashboard() {
             : "—"}
         </strong>
         <p className="panel-explanation">
-          {data
-            ? `${count(data.rated_checkins, hasCheckins === true)} rated check-ins`
-            : "Rating statistics are loading."}
+          {data ? (
+            <DrilldownLink
+              count={data.rated_checkins}
+              selection={{
+                source: "dashboard",
+                metric: "checkins",
+                scope: { rating_min: "0" },
+                label: "Rated check-ins · lifetime",
+                range: "cumulative",
+              }}
+            >
+              {count(data.rated_checkins, hasCheckins === true)} rated check-ins
+            </DrilldownLink>
+          ) : (
+            "Rating statistics are loading."
+          )}
         </p>
         <p className="panel-explanation">
           Only your non-empty check-in ratings are included; Untappd global

@@ -1,3 +1,4 @@
+import { DrilldownLink, useDrilldownScroll } from "../components/Drilldown";
 import {
   CHECKIN_EXPLORER_PATH,
   isExplorerDetail,
@@ -144,6 +145,10 @@ export default function ExplorerBeerDetail() {
     validId && (!inventory || Boolean(beer?.checkin_count)),
     beerId,
   );
+  useDrilldownScroll(
+    Boolean(beer) &&
+      (!beer?.checkin_count || Boolean(history.data || history.error)),
+  );
   const items = history.data ?? history.previousData;
   const historyPending = !history.data && !history.error;
   const historyObscured = !history.data;
@@ -289,32 +294,63 @@ export default function ExplorerBeerDetail() {
           </header>
           <section aria-label="Personal statistics">
             <dl className="beer-personal-stats">
-              {[
-                ["Total check-ins", beer.checkin_count],
+              {(
                 [
-                  "My average rating",
-                  personalRating(beer.personal_average_rating),
-                ],
-                ["Highest rating", personalRating(beer.highest_rating)],
-                ["Lowest rating", personalRating(beer.lowest_rating)],
-                [
-                  "First tried",
-                  beer.first_checked_in_at
-                    ? checkinDate(beer.first_checked_in_at)
-                    : "—",
-                ],
-                [
-                  "Last tried",
-                  beer.last_checked_in_at
-                    ? checkinDate(beer.last_checked_in_at)
-                    : "—",
-                ],
-              ].map(([label, value]) => (
+                  [
+                    "Total check-ins",
+                    <DrilldownLink
+                      count={beer.checkin_count}
+                      accessibleName="Explore total check-ins"
+                      selection={{
+                        source: "beer",
+                        metric: "checkins",
+                        range: "cumulative",
+                        label: "Total check-ins · lifetime",
+                        scope: { beer_id: beerId },
+                      }}
+                    >
+                      {beer.checkin_count}
+                    </DrilldownLink>,
+                  ],
+                  [
+                    "My average rating",
+                    personalRating(beer.personal_average_rating),
+                  ],
+                  ["Highest rating", personalRating(beer.highest_rating)],
+                  ["Lowest rating", personalRating(beer.lowest_rating)],
+                  [
+                    "First tried",
+                    beer.first_checked_in_at
+                      ? checkinDate(beer.first_checked_in_at)
+                      : "—",
+                  ],
+                  [
+                    "Last tried",
+                    beer.last_checked_in_at
+                      ? checkinDate(beer.last_checked_in_at)
+                      : "—",
+                  ],
+                ] as const
+              ).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd>{value}</dd>
                   {label === "My average rating" && (
-                    <small>{beer.rated_checkin_count} rated check-ins</small>
+                    <small>
+                      <DrilldownLink
+                        count={beer.rated_checkin_count}
+                        accessibleName="Explore rated check-ins"
+                        selection={{
+                          source: "beer",
+                          metric: "checkins",
+                          range: "cumulative",
+                          label: "Rated check-ins · lifetime",
+                          scope: { beer_id: beerId, rating_min: "0" },
+                        }}
+                      >
+                        {beer.rated_checkin_count} rated check-ins
+                      </DrilldownLink>
+                    </small>
                   )}
                 </div>
               ))}

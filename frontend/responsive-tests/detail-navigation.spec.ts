@@ -42,6 +42,26 @@ for (const viewport of [
       await expect(
         page.getByRole("heading", { level: 1, name, exact: true }),
       ).toBeVisible();
+      const idKey =
+        entity === "breweries"
+          ? "brewery_id"
+          : entity === "styles"
+            ? "style_id"
+            : "beer_id";
+      const population = page.getByRole("link", {
+        name: "Explore total check-ins",
+      });
+      await expect(population).toHaveAttribute(
+        "href",
+        new RegExp(`/explore/checkins\\?${idKey}=${id}&`),
+      );
+      await population.focus();
+      await expect(population).toBeFocused();
+      expect(
+        await population.evaluate(
+          (node) => getComputedStyle(node).outlineStyle,
+        ),
+      ).toBe("solid");
       const nav = page.getByRole("navigation", { name: "Detail navigation" });
       const links = nav.getByRole("link");
       await expect(links).toHaveCount(2);

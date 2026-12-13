@@ -1,6 +1,12 @@
 import { expect } from "@playwright/test";
 import { test } from "./api-fixtures";
 import { checkinRecords } from "./checkin-explorer-fixtures";
+import {
+  brewery,
+  companionBeer,
+  stubStyles,
+  styledBeer,
+} from "./style-fixtures";
 import { stubPages } from "./landscape-fixtures";
 
 test.use({ hasTouch: true });
@@ -11,6 +17,7 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
   await page.clock.setFixedTime(new Date("2026-12-13T12:00:00Z"));
   await page.setViewportSize({ width: 1280, height: 900 });
   await stubPages(page);
+  await stubStyles(page);
   const resultsSummary = {
     total_checkins: 2,
     distinct_beers: 1,
@@ -22,8 +29,41 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
     occurred_at_utc: `2026-01-05T11:${index === 0 ? "30" : "10"}:00Z`,
     rating: index === 0 ? 0 : null,
   }));
-  await page.route("**/api/v1/explore/checkins?*", (route) =>
-    route.fulfill({
+  await page.route("**/api/v1/explore/checkins?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("brewery_id") === String(brewery.id)) {
+      const ratings = [0, 3.5, 4, 5];
+      const scoped = checkinRecords
+        .slice(0, brewery.checkin_count)
+        .map((row, index) => ({
+          ...row,
+          beer: index % 2 === 0 ? styledBeer : companionBeer,
+          occurred_at_utc:
+            index === 0
+              ? brewery.last_checked_in_at
+              : index === brewery.checkin_count - 1
+                ? brewery.first_checked_in_at
+                : row.occurred_at_utc,
+          rating: ratings[index] ?? null,
+        }));
+      return route.fulfill({
+        json: {
+          view: "checkins",
+          summary: {
+            total_checkins: brewery.checkin_count,
+            distinct_beers: brewery.unique_beer_count,
+            rated_checkins: brewery.rated_checkin_count,
+            average_rating: brewery.personal_average_rating,
+          },
+          total: brewery.checkin_count,
+          page_size: 25,
+          page: 1,
+          total_pages: 2,
+          items: scoped.slice(0, 25),
+        },
+      });
+    }
+    return route.fulfill({
       json: {
         view: "checkins",
         summary: resultsSummary,
@@ -33,8 +73,8 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
         total_pages: 1,
         items: rows,
       },
-    }),
-  );
+    });
+  });
   let summaries = 0;
   await page.route("**/api/v1/explore/checkins/summary?*", (route) => {
     summaries++;
@@ -74,6 +114,29 @@ test("Analytics selections support keyboard, touch and return from a filtered Ex
   await expect(selection).toContainText("Cumulative through 2026-01-31");
 
   await page.setViewportSize({ width: 320, height: 740 });
+  const previousBreweries = page.getByRole("link", {
+    name: "Previously discovered breweries",
+    exact: true,
+  });
+  await expect(previousBreweries).toBeVisible();
+  await previousBreweries.tap();
+  await expect(
+    page.getByText("Original selection · Previously discovered breweries"),
+  ).toBeVisible();
+  await expect(page.getByText("1 breweries", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Filters \(1\)/ }).tap();
+  const filters = page.getByRole("dialog");
+  await expect(filters.getByLabel("Discovery")).toHaveValue("previous");
+  await filters.getByRole("button", { name: "Close filters" }).tap();
+  await page.getByRole("link", { name: brewery.name }).tap();
+  await page.getByRole("link", { name: "Explore total check-ins" }).tap();
+  await expect(page).toHaveURL(
+    new RegExp(`/explore/checkins\\?brewery_id=${brewery.id}&`),
+  );
+  await page.getByRole("link", { name: /Back to brewery detail/ }).tap();
+  await page.getByRole("link", { name: /Back to breweries/ }).tap();
+  await page.getByRole("link", { name: /Back to Analytics/ }).tap();
+  await expect(selection).toContainText("Cumulative through 2026-01-31");
   await page.getByRole("tab", { name: "Drinking Trends" }).tap();
   const calendar = page.getByRole("grid", { name: /2026 daily activity/ });
   await calendar

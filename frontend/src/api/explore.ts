@@ -129,8 +129,11 @@ export type BreweryDetail = ExploreBrewery & {
 };
 export async function fetchExploreBreweries(
   params: URLSearchParams,
+  signal?: AbortSignal,
 ): Promise<ExploreBreweriesResponse> {
-  const response = await apiFetch(`/api/v1/explore/breweries?${params}`);
+  const response = await apiFetch(`/api/v1/explore/breweries?${params}`, {
+    signal,
+  });
   if (!response.ok) throw new ApiError(response.status);
   return response.json() as Promise<ExploreBreweriesResponse>;
 }
@@ -176,8 +179,11 @@ export type StyleDetail = ExploreStyle & {
 };
 export async function fetchExploreStyles(
   params: URLSearchParams,
+  signal?: AbortSignal,
 ): Promise<ExploreStylesResponse> {
-  const response = await apiFetch(`/api/v1/explore/styles?${params}`);
+  const response = await apiFetch(`/api/v1/explore/styles?${params}`, {
+    signal,
+  });
   if (!response.ok) throw new ApiError(response.status);
   return readApiJson(response);
 }

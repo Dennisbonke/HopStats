@@ -114,9 +114,11 @@ selection, external lookup, or background job is required.
 
 `CheckinScope` and `DrilldownSelection` in the frontend
 `checkinDrilldown.ts` module define a selection's exact predicates, source,
-label, metric, range and result view. Use `drilldownLink` to serialize links
-to `/explore/checkins`. A discovery or repeat metric supplies its matching
-activity predicate. The view can be selected independently of the metric.
+label, metric, range and result view. Use `drilldownLink` to serialize the
+descriptor to Check-in Explorer, Beer Explorer, Brewery Explorer, or Style
+Explorer. A check-in discovery or repeat metric supplies its activity
+predicate. Check-in Explorer can display the matching check-ins or the
+distinct beers represented by that same population.
 
 For a period chart point, pass the point's clipped calendar start and end.
 For a cumulative point, provide the full accumulation range through that
@@ -136,8 +138,9 @@ when its destination is valid and show that the comparison is unavailable.
 Allowed return routes are Dashboard, Analytics
 and existing Beer, Brewery and Style detail routes corresponding to the
 source. Internal query parameters such as Analytics period and zoom survive
-the return flow. Foreign URLs, fragments and nested return parameters are
-rejected. The existing Explorer helpers preserve the Check-in Explorer URL
+the return flow. Detail pages may carry one validated catalogue fallback
+and an immediate detail parent without its own return parameters. Foreign URLs,
+fragments and recursive return parameters are rejected. The existing Explorer helpers preserve the Check-in Explorer URL
 when returning from Beer Detail and restore list scroll position when an
 entry has a saved position. URL state also supports reload and browser
 history.
@@ -145,8 +148,49 @@ history.
 M11.1.2 connects Analytics selections and inline summaries to this
 contract. Returning from either Explorer representation restores the original
 chart, selected point and Analytics controls. Scroll restoration uses the
-saved position when available in the browser session. Dashboard and
-entity-detail entry points are planned for M11.1.3.
+saved position when available in the browser session.
+
+## Dashboard and detail drill-downs (M11.1.3)
+
+| Origin | Statistic | Explorer population |
+| --- | --- | --- |
+| Dashboard | Lifetime total check-ins | All imported account check-ins |
+| Dashboard | Lifetime unique beers, breweries or styles | The corresponding observed entity catalogue |
+| Dashboard | Rated check-ins | Lifetime imported check-ins with a rating |
+| Dashboard | Six calendar months of beer discoveries | Lifetime-first check-ins for beers in the displayed period, through the displayed date |
+| Beer detail | Total and rated check-ins | Check-ins for the current beer ID, with a rating filter for the rated count |
+| Brewery or observed style detail | Total and rated check-ins | Check-ins scoped to that stable entity ID, with a rating filter for the rated count |
+| Brewery or observed style detail | Explore all beers | Beer Explorer scoped to that stable brewery or observed style ID |
+
+Zero-count metrics have no active drill-down. Inventory-only beers with no
+imported history show the empty history state. Existing detail, Untappd, goal,
+inventory and Style Completion links keep their respective destinations.
+
+### Brewery and Style Explorer population predicates
+
+`GET /api/v1/explore/breweries` and `GET /api/v1/explore/styles` accept
+inclusive `start` and `end` calendar dates (either can be omitted), an IANA
+`timezone` defaulting to Europe/Amsterdam, and `discovery=all|new|previous`.
+Without a lower bound, all encountered entities qualify as new and the
+previously discovered population is empty. Duplicate period keys and invalid
+dates, reversed boundaries, unknown timezones, and unsupported discovery
+values are rejected. The original population remains available in the URL while
+edited filters define the current results. Search and advanced filters combine
+with the reporting population. Sort and pagination leave the population intact.
+
+The reporting period selects the rows. The displayed per-entity check-in
+counts, beer counts, ratings, ABV and first/last tried dates still describe
+the account's lifetime history. The total counts the filtered entities,
+and total and page rows read from a single deferred SQLite snapshot. An import
+can change the data between the overview and Explorer HTTP requests.
+
+The return link restores Analytics reporting controls and committed chart
+state, Dashboard, or the originating entity detail with its supported filters
+and pagination. Same-tab parent navigation and saved scroll positions use
+bounded browser state. Direct or reloaded links can use the validated URL
+fallback, with bounded parent context. For example, return from a brewery's
+Check-in Explorer results to its detail page, back to the filtered Brewery
+Explorer, and then to Analytics.
 
 ## Link styling
 

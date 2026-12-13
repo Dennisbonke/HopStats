@@ -1,3 +1,4 @@
+import { EntityPopulationFilters } from "./EntityPopulationFilters";
 import CountFilter from "./CountFilter";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui";
@@ -50,6 +51,7 @@ export function StyleFilterPanel({
   }, [attempt]);
   return (
     <div className="explorer-filter-content">
+      <EntityPopulationFilters value={value} change={change} />
       <FilterSection
         title="Exploration"
         initialOpen={

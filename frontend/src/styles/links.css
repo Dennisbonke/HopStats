@@ -74,3 +74,9 @@
   color: var(--color-nav-current);
   font-weight: 700;
 }
+
+.drilldown-link:any-link {
+  display: inline-flex;
+  min-height: 1.5rem;
+  align-items: center;
+}

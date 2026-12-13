@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field, field_serializer, model_validator
 
+from .reporting_period import EntityPopulation
 from .style_completion import DiagnosticIdentity
 
 
@@ -204,7 +205,7 @@ class ExploreCheckinQuery(BaseModel):
     sort: Literal["newest", "oldest"] = "newest"
 
 
-class ExploreBreweryQuery(BaseModel):
+class ExploreBreweryQuery(EntityPopulation):
     search: str | None = Field(default=None, max_length=200)
     page: int = Field(default=1, ge=1, le=2147483647)
     page_size: int = Field(default=25, ge=1, le=100)
@@ -313,7 +314,7 @@ class ExploreBreweryDetailResponse(ExploreBreweryResponse):
     highest_rated_beers: list[ExploreBeerResponse]
 
 
-class ExploreStyleQuery(BaseModel):
+class ExploreStyleQuery(EntityPopulation):
     search: str | None = Field(default=None, max_length=200)
     page: int = Field(default=1, ge=1, le=2147483647)
     page_size: int = Field(default=25, ge=1, le=100)
