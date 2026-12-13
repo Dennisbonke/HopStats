@@ -38,6 +38,7 @@ export function readEntityScope(params: URLSearchParams): EntityScope | null {
     [start, end].some((day) => day && (!validDay(day) || day >= "9999")) ||
     (start && end && start > end) ||
     timezone.length > 100 ||
+    !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(timezone) ||
     !validDiscovery(discovery)
   )
     return null;

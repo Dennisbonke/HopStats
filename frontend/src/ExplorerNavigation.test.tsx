@@ -1,3 +1,5 @@
+import { fetchExploreBeers } from "./api/explore";
+import { fetchInputUrl } from "./testUtils";
 import { DrilldownLink } from "./components/Drilldown";
 import ExplorerCheckins from "./pages/ExplorerCheckins";
 import { drilldownLink } from "./utils/checkinDrilldown";
@@ -54,13 +56,13 @@ vi.mock("./api/explore", async (original) => ({
     total: 26,
     total_pages: 2,
   }),
-  fetchExploreBeers: async () => ({
+  fetchExploreBeers: vi.fn(async (params: URLSearchParams) => ({
     items: [styledBeer],
-    page: 2,
+    page: Number(params.get("page") ?? 1),
     page_size: 25,
     total: 26,
     total_pages: 2,
-  }),
+  })),
   fetchStyleDetail: async () => styleDetail,
   fetchBreweryDetail: async () => breweryDetail,
   fetchBeerDetail: async () => styledBeer,
@@ -396,3 +398,167 @@ function HistoryButtons() {
     </>
   );
 }
+
+test.each([
+  [
+    "breweries",
+    brewery.id,
+    brewery.name,
+    "brewery_id",
+    "total",
+    false,
+    "brewery",
+  ],
+  [
+    "breweries",
+    brewery.id,
+    brewery.name,
+    "brewery_id",
+    "rated",
+    true,
+    "brewery",
+  ],
+  ["styles", style.id, style.name, "style_id", "rated", false, "style"],
+  ["styles", style.id, style.name, "style_id", "total", true, "style"],
+] as const)(
+  "restores a %s beer catalogue through %s (%s, %s, %s, direct=%s)",
+  async (entity, id, entityName, filter, metric, direct, source) => {
+    const parentCatalogue = `/explore/${entity}?sort=name_asc&page=2`;
+    const sourcePath = `/explore/${entity}/${id}`;
+    const sourceUrl = `${sourcePath}?${new URLSearchParams({ returnTo: parentCatalogue })}`;
+    const requested: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(fetchInputUrl(input), "https://hopstats.invalid");
+        requested.push(url);
+        return Response.json({
+          view: "checkins",
+          items: [],
+          total: 0,
+          total_pages: 0,
+          page: 1,
+          page_size: 25,
+          summary: {
+            total_checkins: 0,
+            distinct_beers: 0,
+            rated_checkins: 0,
+            average_rating: null,
+          },
+        });
+      }),
+    );
+    function show(url: string) {
+      return render(
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/explore/beers" element={<ExplorerBeers />} />
+            <Route
+              path="/explore/beers/:beerId"
+              element={<ExplorerBeerDetail />}
+            />
+            <Route
+              path="/explore/breweries/:breweryId"
+              element={<ExplorerBreweryDetail />}
+            />
+            <Route
+              path="/explore/styles/:styleId"
+              element={<ExplorerStyleDetail />}
+            />
+            <Route path="/explore/checkins" element={<ExplorerCheckins />} />
+          </Routes>
+          <State />
+        </MemoryRouter>,
+      );
+    }
+    const original = show(sourceUrl);
+    fireEvent.click(
+      await screen.findByRole("link", { name: /Explore all .* beers/ }),
+    );
+    await screen.findAllByRole("link", { name: styledBeer.name });
+    const beerSearch = styledBeer.name.slice(0, 8);
+    fireEvent.change(screen.getByLabelText("Search beers or breweries"), {
+      target: { value: beerSearch },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.change(screen.getByLabelText("Sort beers"), {
+      target: { value: "name_asc" },
+    });
+    await screen.findAllByRole("link", { name: styledBeer.name });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("Page 2 of 2");
+
+    const beerLink = (
+      await screen.findAllByRole("link", { name: styledBeer.name })
+    )[0];
+    const profileUrl = new URL(
+      beerLink.getAttribute("href") ?? "",
+      "https://hopstats.invalid",
+    );
+    const catalogueUrl = profileUrl.searchParams.get("returnTo");
+    expect(catalogueUrl).toContain(`${filter}=${id}`);
+    fireEvent.click(beerLink);
+    const checkins = await screen.findByRole("link", {
+      name: `Explore ${metric} check-ins`,
+    });
+    if (direct) {
+      const href = checkins.getAttribute("href");
+      expect(href).not.toBeNull();
+      original.unmount();
+      show(href ?? "");
+      expect(screen.getByLabelText("navigation state")).toHaveTextContent(
+        '"state":null',
+      );
+    } else {
+      fireEvent.click(checkins);
+      expect(screen.getByLabelText("navigation state")).toHaveTextContent(
+        "drilldownOrigins",
+      );
+    }
+    await waitFor(() => {
+      const request = requested.find(
+        (url) => url.pathname === "/api/v1/explore/checkins",
+      );
+      expect(request?.searchParams.get("beer_id")).toBe(String(styledBeer.id));
+      expect(request?.searchParams.get("rating_min")).toBe(
+        metric === "rated" ? "0" : null,
+      );
+    });
+    fireEvent.click(screen.getByRole("link", { name: /Back to beer detail/ }));
+    const catalogueLink = await screen.findByRole("link", {
+      name: /Back to Beer Explorer/,
+    });
+    expect(catalogueLink).toHaveAttribute("href", catalogueUrl);
+    fireEvent.click(catalogueLink);
+    await screen.findByText("Page 2 of 2");
+    const request = vi.mocked(fetchExploreBeers).mock.lastCall?.[0];
+    expect(request?.get(filter)).toBe(String(id));
+    expect(request?.get("search")).toBe(beerSearch);
+    expect(request?.get("sort")).toBe("name_asc");
+    expect(request?.get("page")).toBe("2");
+    expect(screen.getByText(/Current filters differ/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search beers or breweries"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(
+      screen.queryByText(/Current filters differ/),
+    ).not.toBeInTheDocument();
+    const parentLink = screen.getByRole("link", {
+      name: `← Back to ${source} detail`,
+    });
+    expect(
+      new URL(parentLink.getAttribute("href") ?? "", "https://hopstats.invalid")
+        .pathname,
+    ).toBe(sourcePath);
+    fireEvent.click(parentLink);
+    await screen.findByRole("heading", { name: entityName, level: 1 });
+    const navigation = screen.getByRole("navigation", {
+      name: "Detail navigation",
+    });
+    expect(within(navigation).getByRole("link")).toHaveAttribute(
+      "href",
+      parentCatalogue,
+    );
+  },
+);

@@ -1,8 +1,6 @@
 import { DrilldownOrigin } from "../components/Drilldown";
-import {
-  cataloguePopulationModified,
-  readDrilldown,
-} from "../utils/checkinDrilldown";
+import { readDrilldown } from "../utils/checkinDrilldown";
+import { cataloguePopulationModified } from "../utils/cataloguePopulation";
 import {
   discoveryLabels,
   emptyEntityFilters,
@@ -150,10 +148,6 @@ export default function ExplorerBreweries() {
   const filters = readFilters(searchParams);
   const invalidPeriod = readEntityScope(searchParams) === null;
   const drilldown = readDrilldown(searchParams, "breweries");
-  const currentPopulation = new URLSearchParams(
-    querySearch.trim() ? { search: querySearch.trim() } : {},
-  );
-  writeFilters(currentPopulation, filters);
   const pendingParams = useRef(searchParams);
   pendingParams.current = searchParams;
   const pageSize = Math.min(
@@ -366,14 +360,11 @@ export default function ExplorerBreweries() {
     >
       <DrilldownOrigin
         drilldown={drilldown}
-        modified={
-          invalidPeriod && drilldown?.original
-            ? true
-            : cataloguePopulationModified(
-                drilldown?.original ?? null,
-                currentPopulation,
-              )
-        }
+        modified={cataloguePopulationModified(
+          "breweries",
+          drilldown?.original ?? null,
+          searchParams,
+        )}
       />
       <div className="section-heading explorer-catalogue-heading">
         <div>

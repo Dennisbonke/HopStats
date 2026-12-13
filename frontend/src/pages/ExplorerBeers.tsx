@@ -1,8 +1,6 @@
 import { DrilldownOrigin } from "../components/Drilldown";
-import {
-  cataloguePopulationModified,
-  readDrilldown,
-} from "../utils/checkinDrilldown";
+import { readDrilldown } from "../utils/checkinDrilldown";
+import { cataloguePopulationModified } from "../utils/cataloguePopulation";
 import { asRecord } from "../utils/unknown";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -142,10 +140,6 @@ export default function ExplorerBeers() {
   const urlStateKey = searchParams.toString();
   const filters = readFilters(searchParams);
   const drilldown = readDrilldown(searchParams, "beers");
-  const currentPopulation = new URLSearchParams(
-    querySearch.trim() ? { search: querySearch.trim() } : {},
-  );
-  writeFilters(currentPopulation, filters);
   const styleFilterError = readStyleIdFilter(searchParams).error;
   const pageSize = Math.min(
     100,
@@ -437,8 +431,9 @@ export default function ExplorerBeers() {
       <DrilldownOrigin
         drilldown={drilldown}
         modified={cataloguePopulationModified(
+          "beers",
           drilldown?.original ?? null,
-          currentPopulation,
+          searchParams,
         )}
       />
       {completionReturn?.split("?")[0] === STYLE_COMPLETION_PATH && (

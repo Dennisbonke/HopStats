@@ -1,4 +1,3 @@
-import { safeCatalogueReturn } from "./explorer";
 import { validDay, validThreshold } from "../pages/explorerState";
 
 import {
@@ -143,53 +142,82 @@ const originPaths: Record<DrilldownSource, RegExp> = {
   style: /^\/explore\/styles\/[1-9][0-9]{0,18}$/,
 };
 
+const returnBase = "https://hopstats.invalid";
+// A check-in return can traverse Beer Explorer and the source detail's catalogue.
+const MAX_CATALOGUE_PARENTS = 2;
+
+function localReturnUrl(value: string, limit: number) {
+  if (
+    value.length > limit ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("#") ||
+    /%(?![\da-f]{2})/i.test(value) ||
+    // eslint-disable-next-line no-control-regex -- Validate the raw local URL.
+    /[\\\u0000-\u0020\u007f]/u.test(value)
+  )
+    return null;
+  try {
+    const url = new URL(value, returnBase);
+    return url.origin === returnBase &&
+      !url.hash &&
+      url.pathname === value.split("?")[0]
+      ? url
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function validatedOrigin(
+  source: DrilldownSource,
+  destination: string,
+  remaining: number,
+  ancestors: readonly string[],
+) {
+  const url = localReturnUrl(destination, 2000);
+  if (!url || !originPaths[source].test(url.pathname)) return null;
+  const params = url.searchParams;
+  if (
+    [...originKeys, "original"].some((key) =>
+      source === "analytics" && key === "metric"
+        ? params.getAll(key).length > 1
+        : params.has(key),
+    )
+  )
+    return null;
+
+  const detail = source !== "analytics" && source !== "dashboard";
+  const immediate = params.getAll("returnTo");
+  const catalogue = params.getAll("catalogueReturn");
+  if (!detail)
+    return immediate.length || catalogue.length
+      ? null
+      : url.pathname + url.search;
+
+  const id = url.pathname.substring(url.pathname.lastIndexOf("/") + 1);
+  if (!validCheckinEntityId(id) || ancestors.includes(url.pathname))
+    return null;
+  const trail = [...ancestors, url.pathname];
+  if (
+    immediate.length > 1 ||
+    (immediate.length === 1 &&
+      (!safeDrilldownParent(immediate[0]) ||
+        trail.includes(immediate[0].split("?")[0]))) ||
+    catalogue.length > 1 ||
+    (catalogue.length === 1 &&
+      (remaining === 0 ||
+        !validatedCatalogue(catalogue[0], 1500, remaining - 1, trail)))
+  )
+    return null;
+  return url.pathname + url.search;
+}
+
 export function safeDrilldownReturn(
   source: DrilldownSource,
   destination: string,
 ) {
-  if (
-    destination.length > 2000 ||
-    !destination.startsWith("/") ||
-    destination.startsWith("//") ||
-    /%(?![\da-f]{2})/i.test(destination) ||
-    // eslint-disable-next-line no-control-regex -- Reject control characters before URL normalization.
-    /[\\\u0000-\u0020\u007f]/u.test(destination)
-  )
-    return null;
-  try {
-    const url = new URL(destination, "https://hopstats.invalid");
-    if (
-      url.origin !== "https://hopstats.invalid" ||
-      url.hash ||
-      !originPaths[source].test(url.pathname)
-    )
-      return null;
-    if (
-      url.pathname !== destination.split("?")[0] ||
-      url.searchParams.has("from")
-    )
-      return null;
-    const immediate = url.searchParams.getAll("returnTo");
-    const detailOrigin = source !== "analytics" && source !== "dashboard";
-    if (
-      immediate.length &&
-      (!detailOrigin ||
-        immediate.length !== 1 ||
-        !safeDrilldownParent(immediate[0]))
-    )
-      return null;
-    const parents = url.searchParams.getAll("catalogueReturn");
-    if (
-      parents.length &&
-      (!detailOrigin ||
-        parents.length !== 1 ||
-        !safeDrilldownCatalogue(parents[0]))
-    )
-      return null;
-    return url.pathname + url.search;
-  } catch {
-    return null;
-  }
+  return validatedOrigin(source, destination, MAX_CATALOGUE_PARENTS, []);
 }
 
 export function scopeParams(scope: CheckinScope) {
@@ -320,43 +348,76 @@ function normalizedScope(scope: CheckinScope) {
 
 // A detail return may carry one immediate detail with its own local view state.
 export function safeDrilldownParent(value: string) {
-  const match =
-    /^\/explore\/(beers|breweries|styles)\/[1-9][0-9]{0,18}(?:\?|$)/.exec(
-      value,
-    );
-  if (!match || value.length > 500) return null;
-  const params = new URL(value, "https://hopstats.invalid").searchParams;
-  if (["returnTo", "catalogueReturn", "from"].some((key) => params.has(key)))
-    return null;
-  const source =
-    match[1] === "beers"
-      ? "beer"
-      : match[1] === "breweries"
-        ? "brewery"
-        : "style";
-  return safeDrilldownReturn(source, value);
-}
-
-// Permit a single catalogue fallback, including an Analytics/Dashboard origin.
-export function safeDrilldownCatalogue(value: string) {
+  const url = localReturnUrl(value, 500);
   if (
-    value.length > 1500 ||
-    !safeCatalogueReturn(value) ||
-    // eslint-disable-next-line no-control-regex -- Validate the raw local URL.
-    /[\\\u0000-\u0020\u007f]/u.test(value)
+    !url ||
+    [...originKeys, "original", "returnTo", "catalogueReturn"].some((key) =>
+      url.searchParams.has(key),
+    )
   )
     return null;
-  const params = new URL(value, "https://hopstats.invalid").searchParams;
-  if (params.has("from")) {
-    const source = params.get("source");
-    if (
-      (source !== "analytics" && source !== "dashboard") ||
-      params.getAll("from").length !== 1 ||
-      !safeDrilldownReturn(source, params.get("from") ?? "")
-    )
-      return null;
+  for (const source of ["beer", "brewery", "style"] as const) {
+    if (originPaths[source].test(url.pathname))
+      return validatedOrigin(source, value, 0, []);
   }
+  return null;
+}
+
+function allowedOrigin(
+  source: DrilldownSource,
+  destination: DrilldownDestination,
+) {
+  return (
+    source === "analytics" ||
+    source === "dashboard" ||
+    destination === "checkins" ||
+    (destination === "beers" && (source === "brewery" || source === "style"))
+  );
+}
+
+function validatedCatalogue(
+  value: string,
+  limit: number,
+  remaining: number,
+  ancestors: readonly string[],
+) {
+  const url = localReturnUrl(value, limit);
+  if (
+    !url ||
+    url.searchParams.has("returnTo") ||
+    url.searchParams.has("catalogueReturn")
+  )
+    return null;
+  const destinations = {
+    "/explore/beers": "beers",
+    "/explore/breweries": "breweries",
+    "/explore/styles": "styles",
+    "/explore/checkins": "checkins",
+    "/explore/styles/completion": "completion",
+  } as const;
+  if (!Object.hasOwn(destinations, url.pathname)) return null;
+  const destination = destinations[url.pathname as keyof typeof destinations];
+  const params = url.searchParams;
+  if (resultKeys.some((key) => params.getAll(key).length > 1)) return null;
+  if (![...originKeys, "original"].some((key) => params.has(key))) return value;
+  if (destination === "completion") return null;
+  const metadata = readDrilldownMetadata(params, destination);
+  if (
+    !metadata ||
+    !validatedOrigin(metadata.source, metadata.returnTo, remaining, ancestors)
+  )
+    return null;
+
+  const original = readOriginal(params, destination);
+  if (!original && (destination !== "checkins" || params.has("original")))
+    return null;
+  if (original && !matchesOriginalMetadata(original, metadata, destination))
+    return null;
   return value;
+}
+
+export function safeDrilldownCatalogue(value: string, limit = 1500) {
+  return validatedCatalogue(value, limit, MAX_CATALOGUE_PARENTS, []);
 }
 
 function readOriginal(
@@ -372,23 +433,28 @@ function readOriginal(
   )
     return null;
   const original = new URLSearchParams(raw);
+  if (destination === "beers") {
+    return [...original].every(
+      ([key, value]) =>
+        (key === "brewery_id" || key === "style_id") &&
+        original.getAll(key).length === 1 &&
+        validCheckinEntityId(value),
+    )
+      ? original
+      : null;
+  }
   if (destination === "breweries" || destination === "styles") {
     if (
-      [...original.keys()].some(
-        (key) => !entityScopeKeys.some((scopeKey) => scopeKey === key),
+      [...original].some(
+        ([key, value]) =>
+          !value || !entityScopeKeys.some((scopeKey) => scopeKey === key),
       )
     )
       return null;
     const scope = readEntityScope(original);
     return scope ? new URLSearchParams(Object.entries(scope)) : null;
   }
-  if (
-    [...original.keys()].some((key) =>
-      destination === "beers"
-        ? key !== "brewery_id" && key !== "style_id"
-        : !Object.hasOwn(scopeLabels, key),
-    )
-  )
+  if ([...original.keys()].some((key) => !Object.hasOwn(scopeLabels, key)))
     return null;
   const { scope, error } = readScope(original);
   return error || normalizedScope(scope) === null ? null : scopeParams(scope);
@@ -425,9 +491,9 @@ export function drilldownLink(selection: DrilldownSelection) {
   return `/explore/${destination}?${params}`;
 }
 
-export function readDrilldown(
+function readDrilldownMetadata(
   params: URLSearchParams,
-  destination: DrilldownDestination = "checkins",
+  destination: DrilldownDestination,
 ) {
   if (
     returnQueryLength(params, destination) > 7800 ||
@@ -440,42 +506,56 @@ export function readDrilldown(
   const range = params.get("range");
   if (
     !Object.hasOwn(originPaths, source) ||
+    !allowedOrigin(source, destination) ||
     !label ||
     label.length > 160 ||
+    !metric ||
     (destination === "checkins"
-      ? !["checkins", "beers", "discoveries", "repeats"].includes(metric ?? "")
+      ? !["checkins", "beers", "discoveries", "repeats"].includes(metric)
       : metric !== destination) ||
     (range !== "period" && range !== "cumulative")
   )
     return null;
-  const returnTo = safeDrilldownReturn(source, params.get("from") ?? "");
+  return { source, label, metric, range, returnTo: params.get("from") ?? "" };
+}
+
+function matchesOriginalMetadata(
+  original: URLSearchParams,
+  metadata: { metric: string; source: DrilldownSource; returnTo: string },
+  destination: DrilldownDestination,
+) {
+  const { metric, source, returnTo } = metadata;
+  if (metric === "discoveries" || metric === "repeats") {
+    return original.get("activity") === metric;
+  }
+  if (destination === "beers" && (source === "brewery" || source === "style")) {
+    const key = source === "brewery" ? "brewery_id" : "style_id";
+    const path = returnTo.split("?")[0];
+    const id = path.substring(path.lastIndexOf("/") + 1);
+    return original.size === 1 && original.get(key) === id;
+  }
+  return true;
+}
+
+export function readDrilldown(
+  params: URLSearchParams,
+  destination: DrilldownDestination = "checkins",
+) {
+  const metadata = readDrilldownMetadata(params, destination);
+  if (!metadata) return null;
+  const returnTo = safeDrilldownReturn(metadata.source, metadata.returnTo);
   const original = readOriginal(params, destination);
-  const scopeMatchesMetric =
-    (metric !== "discoveries" && metric !== "repeats") ||
-    original?.get("activity") === metric;
   return returnTo
     ? {
-        source,
-        label,
-        original: scopeMatchesMetric ? original : null,
-        metric,
-        range,
+        ...metadata,
+        original:
+          original && matchesOriginalMetadata(original, metadata, destination)
+            ? original
+            : null,
         view: params.get("view") === "beers" ? "beers" : "checkins",
         returnTo,
       }
     : null;
-}
-
-export function cataloguePopulationModified(
-  original: URLSearchParams | null,
-  current: URLSearchParams,
-) {
-  if (original === null) return null;
-  original = new URLSearchParams(original);
-  current = new URLSearchParams(current);
-  original.sort();
-  current.sort();
-  return original.toString() !== current.toString();
 }
 
 function readBoundedNumber(
