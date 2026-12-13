@@ -4,7 +4,12 @@ import {
   fetchCheckinOptions,
 } from "../api/checkinExplorer";
 import { Button, FormField } from "../components/ui";
-import { type CheckinScope, scopeLabels } from "../utils/checkinDrilldown";
+import {
+  type CheckinScope,
+  scopeLabels,
+  localHourRange,
+  weekdayNames,
+} from "../utils/checkinDrilldown";
 
 import type { OptionDimension } from "./useCheckinEntityLabels";
 type Change = <K extends keyof CheckinScope>(
@@ -332,6 +337,33 @@ export default function CheckinExplorerFilters({
         {advanced && (
           <>
             <div className="checkin-controls">
+              {(["weekday", "hour"] as const).map((key) => (
+                <FormField
+                  key={key}
+                  id={`checkin-${key}`}
+                  label={scopeLabels[key]}
+                >
+                  <select
+                    value={draft[key] ?? ""}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      change(key, value === "" ? undefined : Number(value));
+                    }}
+                  >
+                    <option value="">Any</option>
+                    {(key === "weekday"
+                      ? weekdayNames
+                      : Array.from({ length: 24 }, (_, hour) =>
+                          localHourRange(hour),
+                        )
+                    ).map((label, value) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+              ))}
               <Range prefix="rating" draft={draft} change={change} />
               <Range prefix="abv" draft={draft} change={change} />
             </div>

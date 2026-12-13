@@ -11,7 +11,10 @@ import {
 } from "recharts";
 import type { RefObject } from "react";
 import ActivityMetricSelector from "../components/ActivityMetricSelector";
-import { Card } from "../components/ui";
+import { Button, Card } from "../components/ui";
+import AnalyticsSelectionSummary from "../components/AnalyticsSelectionSummary";
+import type { AnalyticsSelection } from "../utils/analyticsSelection";
+import { weekdayNames, localHourRange } from "../utils/checkinDrilldown";
 import ChartBucketSelection from "../components/ChartBucketSelection";
 import AnalyticsChartTooltip, {
   ANALYTICS_TOOLTIP_WRAPPER_STYLE,
@@ -26,6 +29,11 @@ import type { DrinkingTrends } from "../api/analytics";
 
 type Props = {
   active: boolean;
+  selection: AnalyticsSelection | null;
+  onSelectionChange: (
+    selection: AnalyticsSelection | null,
+    replace?: boolean,
+  ) => void;
   metric: ActivityMetric;
   onMetricChange: (metric: ActivityMetric) => void;
   range: ReportingRange | null;
@@ -56,6 +64,8 @@ export function weekdayAxisLabel(weekday: number, locale = "en-US") {
 
 export default function DrinkingTrendsView({
   active,
+  selection,
+  onSelectionChange,
   metric,
   onMetricChange,
   range,
@@ -174,6 +184,40 @@ export default function DrinkingTrendsView({
     };
   }, [active, distributionKey]);
 
+  const selectedDate = selection?.chart === "calendar" ? selection.date : null;
+  const validCalendarSelection = !!(
+    selectedDate &&
+    data &&
+    selectedDate >= data.start &&
+    selectedDate <= data.end
+  );
+  useEffect(() => {
+    if (!active || !selection) return;
+    if (selection.chart === "calendar" && data && !validCalendarSelection)
+      onSelectionChange(null, true);
+    if (
+      selection.chart === "weekday" &&
+      currentDistribution &&
+      !currentDistribution.weekday.some(
+        (row) => row.weekday === selection.weekday,
+      )
+    )
+      onSelectionChange(null, true);
+    if (
+      selection.chart === "hour" &&
+      currentDistribution &&
+      !currentDistribution.hourly.some((row) => row.hour === selection.hour)
+    )
+      onSelectionChange(null, true);
+  }, [
+    active,
+    selection,
+    data,
+    validCalendarSelection,
+    currentDistribution,
+    onSelectionChange,
+  ]);
+
   const overLimit =
     !!error && /range creates more than .* buckets/i.test(error);
   return (
@@ -278,12 +322,16 @@ export default function DrinkingTrendsView({
           <p>{error}</p>
         </div>
       )}
-      {!loading && !error && data && year !== null && range && (
+      {active && !loading && !error && data && year !== null && range && (
         <CalendarHeatmap
           year={year}
           reportingRange={range}
           daily={data.daily}
           metric={metric}
+          timezone={data.timezone}
+          committedDate={validCalendarSelection ? selectedDate : null}
+          onSelect={(date) => onSelectionChange({ chart: "calendar", date })}
+          onClear={() => onSelectionChange(null)}
         />
       )}
       <section
@@ -301,7 +349,7 @@ export default function DrinkingTrendsView({
             {distributionError}
           </p>
         )}
-        {currentDistribution && !distributionError && (
+        {active && currentDistribution && !distributionError && (
           <>
             <DistributionChart
               active={active}
@@ -310,18 +358,24 @@ export default function DrinkingTrendsView({
               reportingPeriod={`${currentDistribution.start}–${currentDistribution.end}`}
               rows={currentDistribution.weekday.map((row) => ({
                 ...row,
-                label: [
-                  "Monday",
-                  "Tuesday",
-                  "Wednesday",
-                  "Thursday",
-                  "Friday",
-                  "Saturday",
-                  "Sunday",
-                ][row.weekday],
+                id: row.weekday,
+                label: weekdayNames[row.weekday],
                 axisLabel: weekdayAxisLabel(row.weekday),
                 denominator: row.days_in_period,
               }))}
+              chart="weekday"
+              scope={{
+                start: currentDistribution.start,
+                end: currentDistribution.end,
+                timezone: currentDistribution.timezone,
+              }}
+              selected={
+                selection?.chart === "weekday" ? selection.weekday : undefined
+              }
+              onSelect={(weekday) =>
+                onSelectionChange({ chart: "weekday", weekday })
+              }
+              onClear={() => onSelectionChange(null)}
               metric={metric}
               mode={distribution}
             />
@@ -332,32 +386,53 @@ export default function DrinkingTrendsView({
               reportingPeriod={`${currentDistribution.start}–${currentDistribution.end}`}
               rows={currentDistribution.hourly.map((row) => ({
                 ...row,
+                id: row.hour,
                 label: `${String(row.hour).padStart(2, "0")}:00`,
                 denominator: inclusiveDays(
                   currentDistribution.start,
                   currentDistribution.end,
                 ),
               }))}
+              chart="hour"
+              scope={{
+                start: currentDistribution.start,
+                end: currentDistribution.end,
+                timezone: currentDistribution.timezone,
+              }}
+              selected={
+                selection?.chart === "hour" ? selection.hour : undefined
+              }
+              onSelect={(hour) => onSelectionChange({ chart: "hour", hour })}
+              onClear={() => onSelectionChange(null)}
               metric={metric}
               mode={distribution}
             />
           </>
         )}
       </section>
-      {currentDistribution && !distributionError && distributionKey && (
-        <WeekdayHourHeatmap
-          key={distributionKey}
-          trends={currentDistribution}
-          metric={metric}
-          mode={distribution}
-          reportingPeriod={`${currentDistribution.start}–${currentDistribution.end}`}
-        />
-      )}
+      {active &&
+        currentDistribution &&
+        !distributionError &&
+        distributionKey && (
+          <WeekdayHourHeatmap
+            key={distributionKey}
+            trends={currentDistribution}
+            committed={selection?.chart === "weekday_hour" ? selection : null}
+            onSelect={(weekday, hour) =>
+              onSelectionChange({ chart: "weekday_hour", weekday, hour })
+            }
+            onClear={() => onSelectionChange(null)}
+            metric={metric}
+            mode={distribution}
+            reportingPeriod={`${currentDistribution.start}–${currentDistribution.end}`}
+          />
+        )}
     </section>
   );
 }
 
 type DistributionRow = {
+  id: number;
   label: string;
   axisLabel?: string;
   total: number;
@@ -432,12 +507,22 @@ function DistributionChart({
   rows,
   metric,
   mode,
+  chart,
+  scope,
+  selected,
+  onSelect,
+  onClear,
 }: {
   active: boolean;
   title: string;
   description: string;
   reportingPeriod: string;
   rows: DistributionRow[];
+  chart: "weekday" | "hour";
+  scope: ReportingRange & { timezone: string };
+  selected?: number;
+  onSelect: (id: number) => void;
+  onClear: () => void;
   metric: ActivityMetric;
   mode: "total" | "average";
 }) {
@@ -464,7 +549,10 @@ function DistributionChart({
     };
   });
   const descriptionId = `${title.replaceAll(" ", "-").toLowerCase()}-description`;
-  const isHourly = rows.length > 7;
+  const isHourly = chart === "hour";
+  const selectedRow = data.find((row) => row.id === selected);
+  const pointLabel = (row: DistributionRow) =>
+    isHourly ? localHourRange(row.id) : row.label;
   const chartRef = useRef<HTMLDivElement>(null);
   const tooltipInteraction = useChartTooltipInteraction(
     chartRef,
@@ -557,11 +645,52 @@ function DistributionChart({
                 name={mode === "total" ? "Check-ins" : "Average"}
                 fill="var(--color-chart-primary)"
                 isAnimationActive={false}
+                cursor="pointer"
+                onClick={(entry, index, event) => {
+                  if (
+                    !tooltipInteraction.shouldIgnoreChartClick(event) &&
+                    entry &&
+                    data[index]
+                  )
+                    onSelect(data[index].id);
+                }}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
+      <div className={isHourly ? "analytics-point-options" : undefined}>
+        <div
+          className={
+            isHourly ? "bucket-actions bucket-actions--hours" : "bucket-actions"
+          }
+          role="group"
+          aria-label={`Select a point in ${title}`}
+        >
+          {data.map((row) => (
+            <Button
+              key={row.id}
+              variant="secondary"
+              aria-label={`Select ${pointLabel(row)}`}
+              aria-pressed={selected === row.id}
+              onClick={() => onSelect(row.id)}
+            >
+              {row.axisLabel ?? row.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {selectedRow && (
+        <AnalyticsSelectionSummary
+          label={pointLabel(selectedRow)}
+          scope={{ ...scope, [chart]: selectedRow.id }}
+          count={selectedRow.count}
+          metric={metric}
+          denominator={mode === "average" ? selectedRow.denominator : undefined}
+          denominatorLabel={isHourly ? "Calendar days" : "Weekday occurrences"}
+          onClear={onClear}
+        />
+      )}
       {data.every((row) => row.count === 0) && (
         <p className="analytics-state">
           No check-ins in this reporting period.

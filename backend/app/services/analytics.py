@@ -1,10 +1,11 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import Integer, and_, case, cast, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..local_calendar import local_checkin_time
 from ..models import Checkin
 from ..schemas.analytics import (
     AnalyticsBucket,
@@ -16,7 +17,7 @@ from ..schemas.analytics import (
     DrinkingTrendWeekday,
     DrinkingTrendWeekdayHour,
 )
-from .checkin_population import discovery_rank, utc_boundary
+from .checkin_population import discovery_rank, local_bucket, local_weekday, utc_boundary
 
 
 class AnalyticsValidationError(ValueError):
@@ -129,8 +130,8 @@ class AnalyticsService:
                     cumulative_baseline_discoveries=0,
                     buckets=[],
                 )
-            start = earliest.replace(tzinfo=UTC).astimezone(tz).date()
-            latest_date = latest.replace(tzinfo=UTC).astimezone(tz).date()
+            start = local_checkin_time(earliest, tz).date()
+            latest_date = local_checkin_time(latest, tz).date()
             end = max(today, latest_date)
         assert end is not None
         if granularity == "auto":
@@ -256,14 +257,6 @@ class AnalyticsService:
 
         # SQL windowing preserves M7's global discovery rank, but only the compact
         # local-day/hour groups for the selected period cross into Python.
-        connection = self.session.connection().connection.driver_connection
-
-        def local_bucket(value: str) -> str:
-            moment = datetime.fromisoformat(value).replace(tzinfo=UTC).astimezone(tz)
-            return f"{moment.date().isoformat()}T{moment.hour:02d}"
-
-        connection.create_function("trend_local_bucket", 1, local_bucket)
-
         ranked = (
             select(
                 Checkin.id.label("checkin_id"),
@@ -292,7 +285,7 @@ class AnalyticsService:
             select(
                 in_period.c.checkin_id,
                 in_period.c.discovery_rank,
-                func.trend_local_bucket(in_period.c.occurred_at_utc).label("local_bucket"),
+                local_bucket(in_period.c.occurred_at_utc, timezone_name).label("local_bucket"),
             )
             .cte("localized_trend_checkins")
             .prefix_with("MATERIALIZED", dialect="sqlite")
@@ -315,10 +308,10 @@ class AnalyticsService:
         else:
             # SQLite weekday numbers are Sunday=0; expose Monday-first directly
             # and avoid returning per-date groups for multi-year periods.
-            local_weekday = (cast(func.strftime("%w", local_date), Integer) + 6) % 7
+            weekday = local_weekday(local_date)
             grouped = self.session.execute(
                 select(
-                    local_weekday.label("local_weekday"),
+                    weekday.label("local_weekday"),
                     local_hour.label("local_hour"),
                     func.count().label("total"),
                     func.sum(case((localized.c.discovery_rank == 1, 1), else_=0)).label(
@@ -326,7 +319,7 @@ class AnalyticsService:
                     ),
                 )
                 .select_from(localized)
-                .group_by(local_weekday, local_hour)
+                .group_by(weekday, local_hour)
             ).all()
 
         daily_counts = {}

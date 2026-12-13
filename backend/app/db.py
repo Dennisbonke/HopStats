@@ -5,6 +5,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from .config import get_settings
+from .local_calendar import sqlite_local_bucket
 from .style_names import normalize_style_name
 
 
@@ -37,6 +38,9 @@ def make_engine(url: str | None = None) -> Engine:
         dbapi_connection.create_collation("rating_fraction", _compare_rating_fractions)
         dbapi_connection.create_function(
             "normalize_style_name", 1, normalize_style_name, deterministic=True
+        )
+        dbapi_connection.create_function(
+            "checkin_local_bucket", 2, sqlite_local_bucket, deterministic=True
         )
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")

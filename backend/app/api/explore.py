@@ -8,6 +8,8 @@ from ..db import get_db
 from ..models import User
 from ..schemas.checkin_explorer import (
     CheckinExplorerQuery,
+    CheckinExplorerSummary,
+    CheckinScope,
     CheckinTextOptions,
     PopulationBeers,
     PopulationCheckins,
@@ -71,10 +73,25 @@ def explore_checkins(
     user: Annotated[User, Depends(get_current_user)],
     query: Annotated[CheckinExplorerQuery, Query()],
 ) -> PopulationCheckins | PopulationBeers:
+    _validate_checkin_params(request)
+    return CheckinExplorer(session).results(user.id, query)
+
+
+def _validate_checkin_params(request: Request) -> None:
     params = request.query_params
     if len(request.scope["query_string"]) > 8000 or len(params.multi_items()) != len(params):
         raise HTTPException(status_code=422, detail="Check-in filters must be bounded and unique")
-    return CheckinExplorer(session).results(user.id, query)
+
+
+@router.get("/checkins/summary")
+def summarize_checkins(
+    request: Request,
+    session: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    scope: Annotated[CheckinScope, Query()],
+) -> CheckinExplorerSummary:
+    _validate_checkin_params(request)
+    return CheckinExplorer(session).summary(user.id, scope)
 
 
 @router.get("/checkin-options/{dimension}")

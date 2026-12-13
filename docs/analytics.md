@@ -45,7 +45,7 @@ place in the Netherlands. Import time is never used as the event date.
 | Parameter | Meaning |
 | --- | --- |
 | `start`, `end` | Optional inclusive ISO `YYYY-MM-DD` dates; provide both or neither |
-| `granularity` | `auto`, `day`, `week`, or `month` (default `auto`) |
+| `granularity` | `auto`, `day`, `week`, `month`, or `year` (default `auto`) |
 | `timezone` | IANA timezone (default `Europe/Amsterdam`) |
 
 Invalid ranges, timezones, and requests exceeding the configured bucket cap
@@ -229,3 +229,58 @@ left/right moves within an hour row, up/down within the same hour column, and
 Home/End moves to that weekday's first/last hour. Navigation does not wrap.
 Enter/Space selects; the persistent details panel supports touch/mobile use.
 On narrow screens the matrix scrolls inside its own container.
+
+## Interactive chart selections (M11.1.2)
+
+Select an activity or cumulative bucket, calendar date, weekday, local hour,
+or weekday/hour cell to open its selection summary in Analytics. Hover and
+keyboard focus preview data without changing the committed selection. Chart
+selection buttons, calendar cells and weekday/hour cells can be activated
+with the keyboard or by touch. Use **Clear selection** to remove a selection.
+Monthly and yearly bucket selections also offer an explicit zoom action.
+
+The summary shows the selected metric, scope, timezone, matching check-ins
+and distinct matching beers. An empty population shows zero and disables
+exploration. Matching-beer counts that cannot be derived from chart data load
+on selection. If that request fails, the chart count and links for nonempty
+populations remain available. Discovery counts also give the distinct-beer
+count because each discovery represents one beer.
+
+An activity bucket includes its displayed start and end dates, including
+partial buckets and zoom windows. A cumulative bucket includes all lifetime
+history through its displayed end, including history before the visible range.
+Calendar dates use the reporting range intersected with the selected calendar
+year. Future calendar cells have no drill-down. Weekday and hour selections
+apply to the full reporting period in the chart's timezone.
+
+Average mode explores the actual check-ins used as the numerator. Weekday
+and weekday/hour averages divide by the number of occurrences of the selected
+weekday. Hourly averages divide by inclusive calendar days, including DST
+transition days. Both fall-back occurrences contribute to the numerator for
+the repeated local hour. An average with no denominator is unavailable.
+
+| Chart | Selection query parameters |
+| --- | --- |
+| Activity | `selection_chart=activity&selection_bucket=KEY` |
+| Cumulative | `mode=cumulative&selection_chart=cumulative&selection_bucket=KEY` |
+| Calendar | `selection_chart=calendar&selection_date=YYYY-MM-DD` |
+| Weekday | `selection_chart=weekday&selection_weekday=0` |
+| Hour | `selection_chart=hour&selection_hour=0` |
+| Weekday and hour | `selection_chart=weekday_hour&selection_weekday=0&selection_hour=0` |
+
+`KEY` matches the loaded chart's date, ISO week (`YYYY-Www`), month
+(`YYYY-MM`) or year (`YYYY`) key. Overview uses activity mode by default.
+Calendar and distribution selections require `view=trends`. Weekdays and
+hours have the same limits as Explorer. Duplicate fields, an unexpected
+combination of selection fields and points missing from the loaded chart
+are discarded. Changing the metric updates the population for the same
+point. Changing the display average leaves the population intact. Reporting
+period changes retain points available in the new chart and use its effective
+boundaries. Incompatible granularity changes, zooming and switching views
+clear the selection.
+
+Both exploration links use the same [Check-in Explorer population](checkin-explorer.md).
+The return link restores the original Analytics URL, including its selected
+point, even after filters change in Explorer. Scroll position is restored
+when available in the browser session. Shared URLs and reloads reconstruct
+the selection from current chart data.

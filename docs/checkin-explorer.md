@@ -1,6 +1,7 @@
 # M11.1.1 · Check-in Explorer and drill-down infrastructure
 
-M11.1.1 is implemented in the feature branch. CI, independent review, acceptance
+M11.1.1 established Explorer and drill-down navigation. M11.1.2 adds recurring
+time filters and the selection summary API. CI, independent review, acceptance
 and deployment are tracked separately.
 
 ## Check-in Explorer
@@ -33,6 +34,7 @@ reset the page. A malformed URL can be reset from its error message.
 | --- | --- | --- |
 | Name search | `search` | Case-insensitive literal substring of beer or brewery name, up to 200 characters. |
 | Occurrence date | `start`, `end`, `timezone` | Either inclusive calendar boundary may be omitted. Dates use YYYY-MM-DD. Europe/Amsterdam is the default. |
+| Recurring local weekday and hour | `weekday`, `hour` | Optional integers. Weekdays run from 0 (Monday) to 6 (Sunday). Hours run from 0 (midnight) to 23. Combine either or both with other predicates. |
 | Exact occurrence timestamps | `start_at`, `end_before` | Optional inclusive start and exclusive end. ISO timestamps include an explicit offset. This mode is available in shared URLs. |
 | Entity | `beer_id`, `brewery_id`, `style_id` | Positive decimal IDs within SQLite's signed 64-bit range. `brewery_missing` and `style_missing` select missing identities. |
 | Individual rating | `rating_min`, `rating_max`, `unrated` | Numeric bounds use exact hundredths on the 0–5 scale. `unrated=true` selects null ratings. |
@@ -45,7 +47,14 @@ reset the page. A malformed URL can be reset from its error message.
 Calendar bounds convert each local midnight separately. Internally the range
 starts at midnight of the start day and ends just before midnight after the end
 day. This handles 23- and 25-hour days and includes single-day selections.
-Exact timestamps and calendar bounds are mutually exclusive.
+Exact timestamps and calendar bounds are mutually exclusive. Either can be
+combined with recurring filters. The server uses the same IANA timezone
+conversion as Analytics, even when no date bound is supplied. Both occurrences
+of an autumn clock hour match that local hour. A skipped spring clock hour has
+no events on the transition day. Each recurrence includes the start of its
+hour through just before the next hour. Both parameters accept one or two ASCII
+digits, with no signs, spaces or fractions. Repeated, empty and out-of-range
+values return HTTP 422.
 
 Numeric bounds are inclusive by default. Set `rating_min_exclusive`,
 `rating_max_exclusive`, `abv_min_exclusive` or `abv_max_exclusive` to `true`
@@ -79,6 +88,11 @@ The response contains `view`, `items`, `page`, `page_size`, `total`,
 nullable `average_rating`. Check-in rows extend the Beer Detail check-in
 record with the associated beer. Matching-beer rows use the Beer Explorer
 field names with scope-specific statistics.
+
+`GET /api/v1/explore/checkins/summary` requires authentication and accepts the
+same population filters as the results endpoint. It returns the four summary
+fields directly, with no items, paging, sorting or entity metadata. An empty
+population returns zero counts and a null average rating.
 
 Use `GET /api/v1/explore/filter-options/{beers|breweries|styles}` for entity
 lookups and `GET /api/v1/explore/checkin-options/{serving_type|brewery_country|venue_country}`
@@ -128,9 +142,11 @@ when returning from Beer Detail and restore list scroll position when an
 entry has a saved position. URL state also supports reload and browser
 history.
 
-M11.1.2 will connect chart selections and inline summaries to this contract.
-M11.1.3 will add Dashboard and entity-detail entry points. Both milestones
-remain planned.
+M11.1.2 connects Analytics selections and inline summaries to this
+contract. Returning from either Explorer representation restores the original
+chart, selected point and Analytics controls. Scroll restoration uses the
+saved position when available in the browser session. Dashboard and
+entity-detail entry points are planned for M11.1.3.
 
 ## Link styling
 

@@ -21,6 +21,8 @@ import {
   clearCheckinUrl,
   readCheckinUrl,
   scopeLabels,
+  localHourRange,
+  weekdayNames,
   scopeParams,
   updateCheckinScope,
 } from "../utils/checkinDrilldown";
@@ -275,12 +277,18 @@ export default function ExplorerCheckins() {
       location.search,
       CHECKIN_EXPLORER_PATH,
     );
+    const enteredFromAnalytics =
+      restored.current === null &&
+      navigationType === "PUSH" &&
+      typeof location.state?.analyticsReturnKey === "string";
     restored.current = location.key;
+    if (saved === null && enteredFromAnalytics) window.scrollTo(0, 0);
     if (saved !== null) window.scrollTo(0, saved);
   }, [data, location, navigationType]);
 
   function update(next: URLSearchParams) {
-    if (next.toString() !== params.toString()) setParams(next);
+    if (next.toString() !== params.toString())
+      setParams(next, { state: location.state });
   }
   function scopeChange(nextScope: CheckinScope) {
     update(updateCheckinScope(params, nextScope));
@@ -324,7 +332,10 @@ export default function ExplorerCheckins() {
       <h3 id="checkin-title">Check-in Explorer</h3>
       {drilldown && (
         <div className="checkin-origin">
-          <Link to={drilldown.returnTo}>
+          <Link
+            to={drilldown.returnTo}
+            state={{ analyticsReturnKey: location.state?.analyticsReturnKey }}
+          >
             ← Back to {returnLabels[drilldown.source]}
           </Link>
           <p>
@@ -363,7 +374,11 @@ export default function ExplorerCheckins() {
             const display =
               filter === "venue_country_state"
                 ? availabilityLabels[value as keyof typeof availabilityLabels]
-                : names.label(filter as OptionDimension, value);
+                : filter === "weekday"
+                  ? weekdayNames[Number(value)]
+                  : filter === "hour"
+                    ? localHourRange(Number(value))
+                    : names.label(filter as OptionDimension, value);
             return (
               <button
                 key={filter}
@@ -393,6 +408,7 @@ export default function ExplorerCheckins() {
               key={value}
               aria-current={view === value ? "page" : undefined}
               to={`?${next}`}
+              state={location.state}
             >
               {value === "checkins" ? "Matching check-ins" : "Matching beers"}
             </Link>

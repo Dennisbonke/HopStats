@@ -628,3 +628,47 @@ test("keeps unavailable entity filters removable without blocking results", asyn
   expect(currentUrl().searchParams.get("brewery_id")).toBeNull();
   expect(chip("Beer")).toHaveTextContent("Beer #900 (name unavailable)");
 });
+
+test("restores and independently edits Monday and midnight filters with original scope tracking", async () => {
+  const request = stubResults();
+  show(
+    drilldownLink({
+      ...selection,
+      scope: { weekday: 0, hour: 0 },
+      metric: "checkins",
+      range: "period",
+      view: "checkins",
+    }),
+  );
+  const monday = await screen.findByRole("button", {
+    name: "Remove Weekday filter",
+  });
+  expect(monday).toHaveTextContent("Monday");
+  const midnight = screen.getByRole("button", {
+    name: "Remove Local hour filter",
+  });
+  expect(midnight).toHaveTextContent("00:00–01:00");
+  expect(readCheckinUrl(currentUrl().searchParams).populationModified).toBe(
+    false,
+  );
+  fireEvent.click(monday);
+  expect(currentUrl().searchParams.get("hour")).toBe("0");
+  expect(currentUrl().searchParams.has("weekday")).toBe(false);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove Local hour filter" }),
+  );
+  expect(readCheckinUrl(currentUrl().searchParams).populationModified).toBe(
+    true,
+  );
+
+  open("More check-in filters");
+  choose("Weekday", "0");
+  choose("Local hour", "0");
+  fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+  await waitFor(() =>
+    expect(String(request.mock.lastCall?.[0])).toContain("weekday=0&hour=0"),
+  );
+  expect(readCheckinUrl(currentUrl().searchParams).populationModified).toBe(
+    false,
+  );
+});

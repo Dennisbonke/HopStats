@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import AnalyticsSelectionSummary from "../components/AnalyticsSelectionSummary";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   ACTIVITY_BANDS,
@@ -22,6 +23,10 @@ type Props = {
   daily: DailyActivity[];
   metric: ActivityMetric;
   weekStart?: CalendarWeekStart;
+  timezone?: string;
+  committedDate?: string | null;
+  onSelect?: (date: string) => void;
+  onClear?: () => void;
 };
 
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -44,14 +49,48 @@ function localToday(): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+export function selectableCalendarDate(
+  date: string,
+  year: number,
+  range: ReportingRange,
+) {
+  return (
+    date.startsWith(`${year}-`) &&
+    date >= range.start &&
+    date <= range.end &&
+    !isFutureDate(date, localToday())
+  );
+}
+
+function dailyStats(activity: DailyActivity) {
+  return (
+    <>
+      <div>
+        <dt>All check-ins</dt>
+        <dd>{activity.total}</dd>
+      </div>
+      <div>
+        <dt>New discoveries</dt>
+        <dd>{activity.discoveries}</dd>
+      </div>
+      <div>
+        <dt>Repeat check-ins</dt>
+        <dd>{activity.repeats}</dd>
+      </div>
+    </>
+  );
+}
+
+const calendarDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 function formatDate(date: string): string {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  return calendarDateFormatter.format(new Date(`${date}T12:00:00Z`));
 }
 
 function weekdayIndex(date: string): number {
@@ -64,6 +103,10 @@ export default function CalendarHeatmap({
   daily,
   metric,
   weekStart = 0,
+  timezone = "Europe/Amsterdam",
+  committedDate,
+  onSelect,
+  onClear,
 }: Props) {
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
   const [activeDate, setActiveDate] = useState<string | null>(null);
@@ -98,7 +141,7 @@ export default function CalendarHeatmap({
   const tabStopDate =
     focusedDate && availableDateSet.has(focusedDate)
       ? focusedDate
-      : (availableDates[0] ?? null);
+      : (committedDate ?? availableDates[0] ?? null);
   const today = localToday();
   const isYearEmpty = daily.every((item) => item.total === 0);
   const monthFormatter = new Intl.DateTimeFormat("en", {
@@ -111,14 +154,10 @@ export default function CalendarHeatmap({
   );
   const selectedDate =
     activeDate && availableDateSet.has(activeDate) ? activeDate : null;
-  const activeActivity = selectedDate
-    ? (activityByDate.get(selectedDate) ?? {
-        date: selectedDate,
-        total: 0,
-        discoveries: 0,
-        repeats: 0,
-      })
-    : null;
+  const activityFor = (date: string) =>
+    activityByDate.get(date) ?? { date, total: 0, discoveries: 0, repeats: 0 };
+  const activeActivity = selectedDate ? activityFor(selectedDate) : null;
+  const committedActivity = committedDate ? activityFor(committedDate) : null;
 
   useEffect(() => {
     setFocusedDate(null);
@@ -255,7 +294,9 @@ export default function CalendarHeatmap({
                       key={date}
                       tabIndex={date === tabStopDate ? 0 : -1}
                       aria-label={accessibleLabel}
-                      aria-selected={selectedDate === date}
+                      aria-selected={
+                        (onSelect ? committedDate : selectedDate) === date
+                      }
                       title={accessibleLabel}
                       data-calendar-date={date}
                       onPointerEnter={() => setActiveDate(date)}
@@ -263,7 +304,10 @@ export default function CalendarHeatmap({
                         setFocusedDate(date);
                         setActiveDate(date);
                       }}
-                      onClick={() => setActiveDate(date)}
+                      onClick={() => {
+                        setActiveDate(date);
+                        if (!future) onSelect?.(date);
+                      }}
                       onKeyDown={(event) => handleDayKeyDown(event, date)}
                     />
                   );
@@ -303,22 +347,12 @@ export default function CalendarHeatmap({
         aria-live="polite"
         aria-atomic="true"
       >
-        {activeActivity ? (
+        {activeActivity && activeActivity.date !== committedDate ? (
           <>
             <h3>{formatDate(activeActivity.date)}</h3>
+            {committedDate && <p>Date preview</p>}
             <dl>
-              <div>
-                <dt>All check-ins</dt>
-                <dd>{activeActivity.total}</dd>
-              </div>
-              <div>
-                <dt>New discoveries</dt>
-                <dd>{activeActivity.discoveries}</dd>
-              </div>
-              <div>
-                <dt>Repeat check-ins</dt>
-                <dd>{activeActivity.repeats}</dd>
-              </div>
+              {dailyStats(activeActivity)}
               <div>
                 <dt>Selected metric · {METRIC_LABELS[metric]}</dt>
                 <dd>{activityValue(activeActivity, metric)}</dd>
@@ -326,9 +360,26 @@ export default function CalendarHeatmap({
             </dl>
           </>
         ) : (
-          <p>
-            Focus, hover over, or select a date to see its check-in details.
-          </p>
+          !committedActivity && (
+            <p>
+              Focus, hover over, or select a date to see its check-in details.
+            </p>
+          )
+        )}
+        {committedActivity && onClear && (
+          <AnalyticsSelectionSummary
+            label={formatDate(committedActivity.date)}
+            scope={{
+              start: committedActivity.date,
+              end: committedActivity.date,
+              timezone,
+            }}
+            metric={metric}
+            count={activityValue(committedActivity, metric)}
+            onClear={onClear}
+          >
+            {dailyStats(committedActivity)}
+          </AnalyticsSelectionSummary>
         )}
       </section>
     </section>
