@@ -25,6 +25,8 @@ class CheckinScope(BaseModel):
     start: date | None = None
     end: date | None = None
     timezone: str = Field(default="Europe/Amsterdam", max_length=100)
+    weekday: int | None = Field(default=None, ge=0, le=6)
+    hour: int | None = Field(default=None, ge=0, le=23)
     start_at: AwareDatetime | None = None
     end_before: AwareDatetime | None = None
     beer_id: StyleFilterId | None = None
@@ -49,6 +51,17 @@ class CheckinScope(BaseModel):
     venue_country: ImportedValue | None = None
     venue_country_state: Literal["unknown", "no_venue"] | None = None
     activity: Activity = "all"
+
+    @field_validator("weekday", "hour", mode="before")
+    @classmethod
+    def recurring_integer(cls, value):
+        if (
+            value is not None
+            and type(value) is not int
+            and (not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,2}", value))
+        ):
+            raise ValueError("Use a whole number")
+        return value
 
     @field_validator("start", "end", mode="before")
     @classmethod

@@ -62,6 +62,13 @@ export async function stubPages(page: Page, populated = false) {
           },
         ],
       };
+    } else if (path.endsWith("/explore/checkins/summary")) {
+      body = {
+        total_checkins: 2,
+        distinct_beers: 1,
+        rated_checkins: 1,
+        average_rating: 0,
+      };
     } else if (path.endsWith("/analytics/drinking-trends")) {
       body = {
         start: "2026-01-01",
@@ -74,16 +81,16 @@ export async function stubPages(page: Page, populated = false) {
                 date: new Date(Date.UTC(2026, 0, index + 1))
                   .toISOString()
                   .slice(0, 10),
-                total: 0,
-                discoveries: 0,
-                repeats: 0,
+                total: index === 4 ? 2 : 0,
+                discoveries: index === 4 ? 1 : 0,
+                repeats: index === 4 ? 1 : 0,
               })),
         weekday: Array.from({ length: 7 }, (_, weekday) => ({
           weekday,
           total: weekday === 0 ? 2 : 0,
           discoveries: weekday === 0 ? 1 : 0,
           repeats: weekday === 0 ? 1 : 0,
-          days_in_period: weekday === 0 ? 53 : 52,
+          days_in_period: weekday === 3 ? 53 : 52,
         })),
         hourly: Array.from({ length: 24 }, (_, hour) => ({
           hour,

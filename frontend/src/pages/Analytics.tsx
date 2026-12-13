@@ -24,6 +24,13 @@ import {
   type Coordinate,
 } from "recharts";
 import LayoutDiagnostics from "../components/LayoutDiagnostics";
+import AnalyticsSelectionSummary from "../components/AnalyticsSelectionSummary";
+import ActivityMetricSelector from "../components/ActivityMetricSelector";
+import {
+  readAnalyticsSelection,
+  writeAnalyticsSelection,
+  type AnalyticsSelection,
+} from "../utils/analyticsSelection";
 import ChartBucketSelection from "../components/ChartBucketSelection";
 import AnalyticsChartTooltip, {
   ANALYTICS_TOOLTIP_WRAPPER_STYLE,
@@ -36,6 +43,7 @@ import {
   CheckinAnalytics,
   fetchCheckinAnalytics,
 } from "../api/analytics";
+import { validDay } from "./explorerState";
 import type { ActivityMetric } from "../utils/calendar";
 import DrinkingTrendsView from "./DrinkingTrends";
 import "./Analytics.css";
@@ -116,11 +124,7 @@ function initialParams(search: URLSearchParams) {
   const timezone = search.get("timezone");
   const start = search.get("start");
   const end = search.get("end");
-  const validDate = (value: string | null) =>
-    value !== null &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
-    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  const validDate = (value: string | null) => value !== null && validDay(value);
   const validPeriod = [
     "all",
     "this_year",
@@ -336,7 +340,27 @@ export default function Analytics() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestSequence = useRef(0);
-  const [mode, setMode] = useState<"activity" | "cumulative">("activity");
+  const mode =
+    searchParams.get("mode") === "cumulative" ? "cumulative" : "activity";
+  const selection = readAnalyticsSelection(searchParams, view, mode);
+  const [loadedRequest, setLoadedRequest] = useState<URLSearchParams | null>(
+    null,
+  );
+
+  function chooseSelection(next: AnalyticsSelection | null, replace = false) {
+    const params = new URLSearchParams(searchParams);
+    writeAnalyticsSelection(params, next);
+    if (params.toString() !== searchParams.toString())
+      setSearchParams(params, { replace, state: location.state });
+  }
+  function changeMode(next: typeof mode) {
+    if (mode === next) return;
+    const params = new URLSearchParams(searchParams);
+    writeAnalyticsSelection(params, null);
+    if (next === "cumulative") params.set("mode", next);
+    else params.delete("mode");
+    setSearchParams(params);
+  }
   const [visible, setVisible] = useState({ total: true, discoveries: true });
   const breakdownChartRef = useRef<HTMLDivElement>(null);
   const trendChartRef = useRef<HTMLDivElement>(null);
@@ -523,6 +547,19 @@ export default function Analytics() {
     if (view === "trends") urlParams.set("view", "trends");
     if (metric !== "total") urlParams.set("metric", metric);
     if (distribution !== "total") urlParams.set("distribution", distribution);
+    if (mode === "cumulative") urlParams.set("mode", mode);
+    const urlSelection = readAnalyticsSelection(searchParams, view, mode);
+    const incompatibleGranularityEdit =
+      granularity !== locationFilters.granularity &&
+      urlSelection &&
+      "bucket" in urlSelection &&
+      data?.granularity !== actualGranularity;
+    if (
+      !locationFilters.invalid &&
+      !invalidView &&
+      !incompatibleGranularityEdit
+    )
+      writeAnalyticsSelection(urlParams, urlSelection);
     if (trendsReportingRange) {
       if (
         calendarYear !== null &&
@@ -554,7 +591,7 @@ export default function Analytics() {
       urlParams.set("window", String(currentWindow));
     }
     if (urlParams.toString() !== searchParams.toString()) {
-      setSearchParams(urlParams, { replace: true });
+      setSearchParams(urlParams, { replace: true, state: location.state });
     }
   }, [
     period,
@@ -564,6 +601,12 @@ export default function Analytics() {
     view,
     metric,
     distribution,
+    mode,
+    data?.granularity,
+    actualGranularity,
+    invalidView,
+    locationFilters.invalid,
+    location.state,
     trendsReportingRange,
     calendarYear,
     defaultCalendarYear,
@@ -688,6 +731,7 @@ export default function Analytics() {
       .then((result) => {
         if (requestSequence.current === requestId) {
           setData(result);
+          setLoadedRequest(requestParams);
           if (period === "all" && requestRange === null) {
             setAllRangeLoaded(true);
             setAllRange(
@@ -766,6 +810,7 @@ export default function Analytics() {
     setZoom(next);
     setPageIndex(0);
     const params = new URLSearchParams(searchParams);
+    writeAnalyticsSelection(params, null);
     if (next) params.set("zoom", `${next.kind}:${next.value}`);
     else params.delete("zoom");
     params.delete("window");
@@ -792,7 +837,7 @@ export default function Analytics() {
           : undefined;
     const bucket =
       numericIndex === undefined ? undefined : chartData[numericIndex];
-    if (bucket) drillTo(bucket);
+    if (bucket) chooseSelection({ chart: mode, bucket: bucket.key });
   }
 
   const canDrill =
@@ -801,6 +846,7 @@ export default function Analytics() {
   function changeView(next: AnalyticsView) {
     if (next === view) return;
     const params = new URLSearchParams(searchParams);
+    writeAnalyticsSelection(params, null);
     if (next === "trends") params.set("view", "trends");
     else params.delete("view");
     setSearchParams(params);
@@ -815,6 +861,11 @@ export default function Analytics() {
 
   function changeCalendarYear(next: number) {
     const params = new URLSearchParams(searchParams);
+    if (
+      selection?.chart === "calendar" &&
+      !selection.date.startsWith(`${next}-`)
+    )
+      writeAnalyticsSelection(params, null);
     // Presence records an explicit user choice, even when it equals today's default.
     params.set("year", String(next));
     setSearchParams(params);
@@ -846,10 +897,76 @@ export default function Analytics() {
     activity_discoveries: bucket.new_discoveries,
     cumulative_total: bucket.cumulative_checkins,
     cumulative_discoveries: bucket.cumulative_discoveries,
+    activity_repeats: bucket.repeat_checkins,
+    cumulative_repeats:
+      bucket.cumulative_checkins - bucket.cumulative_discoveries,
   }));
   const totalKey = mode === "activity" ? "activity_total" : "cumulative_total";
   const discoveryKey =
     mode === "activity" ? "activity_discoveries" : "cumulative_discoveries";
+
+  const repeatsKey =
+    mode === "activity" ? "activity_repeats" : "cumulative_repeats";
+  const lineSeries = [
+    {
+      key: totalKey,
+      name: mode === "activity" ? "All check-ins" : "Cumulative check-ins",
+      color: "var(--color-chart-secondary)",
+      shown: visible.total,
+    },
+    {
+      key: discoveryKey,
+      name: mode === "activity" ? "New discoveries" : "Cumulative discoveries",
+      color: "var(--color-chart-primary)",
+      shown: visible.discoveries,
+    },
+    {
+      key: repeatsKey,
+      name: mode === "activity" ? "Repeat check-ins" : "Cumulative repeats",
+      color: "var(--color-status-warning)",
+      shown: metric === "repeats",
+    },
+  ] satisfies Array<{
+    key: keyof (typeof lineData)[number];
+    name: string;
+    color: string;
+    shown: boolean;
+  }>;
+  const visibleLineSeries = lineSeries.filter((series) => series.shown);
+  const overviewReady =
+    view === "overview" &&
+    !popFiltersPending &&
+    !loading &&
+    !invalidRange &&
+    !error &&
+    data !== null &&
+    loadedRequest === requestParams &&
+    !needsAllRangeBootstrap &&
+    !locationFilters.invalid &&
+    !invalidView;
+  const overviewSelection =
+    overviewReady && selection && "bucket" in selection
+      ? lineData.find((row) => row.key === selection.bucket)
+      : undefined;
+  useEffect(() => {
+    if (
+      !overviewReady ||
+      !selection ||
+      !("bucket" in selection) ||
+      overviewSelection
+    )
+      return;
+    const next = new URLSearchParams(searchParams);
+    writeAnalyticsSelection(next, null);
+    setSearchParams(next, { replace: true, state: location.state });
+  }, [
+    overviewReady,
+    selection,
+    overviewSelection,
+    searchParams,
+    setSearchParams,
+    location.state,
+  ]);
 
   return (
     <div className="analytics-page">
@@ -975,6 +1092,12 @@ export default function Analytics() {
                 setPageIndex(0);
                 const params = new URLSearchParams(searchParams);
                 params.delete("window");
+                const nextGranularity =
+                  event.target.value === "auto"
+                    ? automaticGranularity
+                    : event.target.value;
+                if (nextGranularity !== actualGranularity)
+                  writeAnalyticsSelection(params, null);
                 setSearchParams(params, { replace: true });
               }}
             >
@@ -990,6 +1113,8 @@ export default function Analytics() {
       <DrinkingTrendsView
         active={view === "trends" && !popFiltersPending}
         metric={metric}
+        selection={!locationFilters.invalid && !invalidView ? selection : null}
+        onSelectionChange={chooseSelection}
         onMetricChange={changeMetric}
         range={trendsReportingRange}
         year={calendarYear}
@@ -1145,7 +1270,7 @@ export default function Analytics() {
                   No check-ins to display for this reporting period.
                 </p>
               )}
-            {!loading && !error && data && data.summary.total_checkins > 0 && (
+            {!loading && !error && data && data.buckets.length > 0 && (
               <>
                 <p className="analytics-scope">
                   {zoom?.kind === "month"
@@ -1295,6 +1420,10 @@ export default function Analytics() {
                       title="Check-in Trends"
                       description="Activity is period-only; cumulative lines include your complete history before the selected range."
                     >
+                      <ActivityMetricSelector
+                        value={metric}
+                        onChange={changeMetric}
+                      />
                       <div
                         className="chart-controls"
                         role="group"
@@ -1303,7 +1432,7 @@ export default function Analytics() {
                         <Button
                           variant={mode === "activity" ? "secondary" : "ghost"}
                           aria-pressed={mode === "activity"}
-                          onClick={() => setMode("activity")}
+                          onClick={() => changeMode("activity")}
                         >
                           Activity
                         </Button>
@@ -1312,7 +1441,7 @@ export default function Analytics() {
                             mode === "cumulative" ? "secondary" : "ghost"
                           }
                           aria-pressed={mode === "cumulative"}
-                          onClick={() => setMode("cumulative")}
+                          onClick={() => changeMode("cumulative")}
                         >
                           Cumulative
                         </Button>
@@ -1393,32 +1522,7 @@ export default function Analytics() {
                                 data={lineData}
                                 axisKey="label"
                                 selection={trendTooltip.selection}
-                                series={[
-                                  ...(visible.total
-                                    ? [
-                                        {
-                                          key: totalKey as keyof (typeof lineData)[number],
-                                          name:
-                                            mode === "activity"
-                                              ? "All check-ins"
-                                              : "Cumulative check-ins",
-                                          color: "var(--color-chart-secondary)",
-                                        },
-                                      ]
-                                    : []),
-                                  ...(visible.discoveries
-                                    ? [
-                                        {
-                                          key: discoveryKey as keyof (typeof lineData)[number],
-                                          name:
-                                            mode === "activity"
-                                              ? "New discoveries"
-                                              : "Cumulative discoveries",
-                                          color: "var(--color-chart-primary)",
-                                        },
-                                      ]
-                                    : []),
-                                ]}
+                                series={visibleLineSeries}
                                 content={
                                   <ExactTooltip chartRef={trendChartRef} />
                                 }
@@ -1433,40 +1537,72 @@ export default function Analytics() {
                                 wrapperStyle={ANALYTICS_TOOLTIP_WRAPPER_STYLE}
                               />
                               <Legend />
-                              {visible.total && (
+                              {visibleLineSeries.map(({ key, name, color }) => (
                                 <Line
+                                  key={key}
                                   type="linear"
-                                  dataKey={totalKey}
-                                  name={
-                                    mode === "activity"
-                                      ? "All check-ins"
-                                      : "Cumulative check-ins"
-                                  }
-                                  stroke="var(--color-chart-secondary)"
+                                  dataKey={key}
+                                  name={name}
+                                  stroke={color}
                                   dot={false}
                                   activeDot={{ r: 5 }}
                                 />
-                              )}
-                              {visible.discoveries && (
-                                <Line
-                                  type="linear"
-                                  dataKey={discoveryKey}
-                                  name={
-                                    mode === "activity"
-                                      ? "New discoveries"
-                                      : "Cumulative discoveries"
-                                  }
-                                  stroke="var(--color-chart-primary)"
-                                  dot={false}
-                                  activeDot={{ r: 5 }}
-                                />
-                              )}
+                              ))}
                             </LineChart>
                           </ResponsiveContainer>
                         </div>
                       </div>
-                      {canDrill && (
-                        <BucketActions buckets={chartData} onSelect={drillTo} />
+                      <div
+                        className={`bucket-actions analytics-point-options${lineData.some((bucket) => bucket.label.length > 10) ? " bucket-actions--long-labels" : ""}`}
+                        role="group"
+                        aria-label="Select a check-in trend bucket"
+                      >
+                        {lineData.map((bucket) => (
+                          <Button
+                            key={bucket.key}
+                            variant="secondary"
+                            aria-label={`Select ${bucket.label}`}
+                            aria-pressed={overviewSelection?.key === bucket.key}
+                            onClick={() =>
+                              chooseSelection({
+                                chart: mode,
+                                bucket: bucket.key,
+                              })
+                            }
+                          >
+                            {bucket.label}
+                          </Button>
+                        ))}
+                      </div>
+                      {overviewSelection && (
+                        <AnalyticsSelectionSummary
+                          label={overviewSelection.label}
+                          count={
+                            overviewSelection[
+                              metric === "total"
+                                ? totalKey
+                                : metric === "discoveries"
+                                  ? discoveryKey
+                                  : repeatsKey
+                            ]
+                          }
+                          metric={metric}
+                          cumulative={mode === "cumulative"}
+                          scope={{
+                            start:
+                              mode === "activity"
+                                ? overviewSelection.start
+                                : undefined,
+                            end: overviewSelection.end,
+                            timezone: data.timezone,
+                          }}
+                          onZoom={
+                            canDrill
+                              ? () => drillTo(overviewSelection)
+                              : undefined
+                          }
+                          onClear={() => chooseSelection(null)}
+                        />
                       )}
                     </ChartPanel>
                   </>

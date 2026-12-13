@@ -8,8 +8,8 @@
 | M10.4 — Breweries & Styles Explorer | Planned; outside M10.3 scope |
 | M11.5.1 — Style Completion Foundation | Implemented; includes the approved 282-style baseline |
 | M11.5.2 — Extended Style Completion | Merged into master |
-| M11.1.1 — Drill-down Infrastructure and Check-in Explorer | Implemented in the feature branch. CI, acceptance and deployment tracked separately |
-| M11.1.2 — Interactive Analytics Charts | Planned |
+| M11.1.1 — Drill-down Infrastructure and Check-in Explorer | Merged in PR #94 |
+| M11.1.2 — Interactive Analytics Charts | Implemented in the feature branch. CI, independent review, acceptance and deployment tracked separately |
 | M11.1.3 — Dashboard and Entity-detail Integration | Planned |
 | M11.2 — Entity Comparisons | Planned |
 | M11.3 — Correlation Analysis | Planned |
@@ -18,7 +18,8 @@
 
 The [Style Completion foundation and extension](style-completion.md) preceded
 M11.1. See the [Check-in Explorer and drill-down guide](checkin-explorer.md)
-for the M11.1.1 implementation.
+for M11.1.1 and the [interactive chart contract](analytics.md#interactive-chart-selections-m1112)
+for M11.1.2.
 
 See [M10.2](explorer-m10-2.md) and [M10.3](explorer-m10-3.md) for contracts,
 import limitations and remaining manual acceptance. This file records the

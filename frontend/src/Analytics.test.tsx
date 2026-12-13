@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -6,9 +7,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import Analytics from "./pages/Analytics";
+import ExplorerCheckins from "./pages/ExplorerCheckins";
+import { checkinResults } from "../responsive-tests/checkin-explorer-fixtures";
 import { weekdayAxisLabel } from "./pages/DrinkingTrends";
 
 let originalClipboardDescriptor: PropertyDescriptor | undefined;
@@ -322,12 +331,12 @@ test("drills from both charts through shared annual, monthly, and daily views", 
     "/analytics?period=custom&start=2024-01-01&end=2025-12-31&granularity=auto&timezone=Europe%2FAmsterdam",
   );
   expect(await screen.findByText("40")).toBeInTheDocument();
-  fireEvent.click(screen.getAllByRole("button", { name: "Open 2025" })[1]);
+  fireEvent.click(screen.getByRole("button", { name: "Open 2025" }));
   expect(await screen.findByText("20")).toBeInTheDocument();
   expect(screen.getByLabelText("Analytics drilldown")).toHaveTextContent(
     "2025",
   );
-  fireEvent.click(screen.getAllByRole("button", { name: "Open Mar 2025" })[1]);
+  fireEvent.click(screen.getByRole("button", { name: "Open Mar 2025" }));
   expect(await screen.findByText("3")).toBeInTheDocument();
   expect(screen.getByLabelText("Analytics drilldown")).toHaveTextContent(
     "March",
@@ -1871,4 +1880,317 @@ test("trends handles empty aggregates and ignores stale period responses", async
       /No check-ins in 2026 for the selected reporting period/,
     ),
   ).toBeInTheDocument();
+});
+
+const overviewUrl =
+  "/analytics?period=custom&start=2026-01-01&end=2026-01-02&granularity=day";
+const trendsUrl = `${overviewUrl}&view=trends&year=2026`;
+const summaryResponse = (distinct_beers: number) =>
+  Response.json({
+    total_checkins: 2,
+    distinct_beers,
+    rated_checkins: 1,
+    average_rating: 4,
+  });
+const chartSelection = () =>
+  within(screen.getByRole("region", { name: "Chart selection" }));
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+const selectMode = (mode: string) =>
+  fireEvent.change(screen.getByLabelText("Distribution display mode"), {
+    target: { value: mode },
+  });
+const anchorParams = (name = "Explore check-ins") =>
+  new URL(
+    chartSelection().getByRole("link", { name }).getAttribute("href")!,
+    "https://hopstats.example",
+  ).searchParams;
+
+const interactiveTrends = {
+  ...trendsSample,
+  weekday: trendsSample.weekday.map((row) =>
+    row.weekday === 3
+      ? { ...row, total: 2, discoveries: 1, repeats: 1, days_in_period: 1 }
+      : { ...row, days_in_period: row.weekday === 4 ? 1 : 0 },
+  ),
+  hourly: trendsSample.hourly.map((row) =>
+    row.hour === 0 ? { ...row, total: 2, discoveries: 1, repeats: 1 } : row,
+  ),
+  weekday_hour: trendsSample.weekday_hour.map((row) =>
+    row.weekday === 3 && row.hour === 0
+      ? { ...row, total: 2, discoveries: 1, repeats: 1 }
+      : row,
+  ),
+};
+
+function mockSelectionApis(
+  summary: (url: URL, init: RequestInit) => Response | Promise<Response> = () =>
+    summaryResponse(1),
+) {
+  const summaries = vi.fn(summary);
+  const scopes = vi.fn(checkinResults);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: string, init: RequestInit) => {
+      const url = new URL(input, "http://localhost");
+      if (url.pathname.endsWith("/checkins/summary"))
+        return Promise.resolve(summaries(url, init));
+      if (url.pathname.endsWith("/analytics/checkins"))
+        return Promise.resolve(Response.json(sample));
+      if (url.pathname.endsWith("/drinking-trends"))
+        return Promise.resolve(Response.json(interactiveTrends));
+      if (url.pathname.endsWith("/explore/checkins"))
+        return Promise.resolve(Response.json(scopes(url.searchParams)));
+      throw new Error(`Unexpected request ${url}`);
+    }),
+  );
+  return { summaries, scopes };
+}
+
+test("activity and cumulative selections preserve their exact scopes through browser history", async () => {
+  const { summaries } = mockSelectionApis();
+  render(
+    <MemoryRouter initialEntries={[overviewUrl]}>
+      <QueryView />
+      <HistoryControls />
+      <Analytics />
+    </MemoryRouter>,
+  );
+  const first = await screen.findByRole("button", {
+    name: "Select 01 Jan 2026",
+  });
+  fireEvent.focus(first);
+  expect(summaries).not.toHaveBeenCalled();
+  fireEvent.click(first);
+  expect(chartSelection().getByRole("heading")).toHaveTextContent(
+    "01 Jan 2026",
+  );
+  expect(anchorParams().get("start")).toBe("2026-01-01");
+  expect(anchorParams().get("end")).toBe("2026-01-01");
+  const beers = anchorParams("Explore matching beers");
+  expect(beers.get("view")).toBe("beers");
+  expect(beers.get("original")).toBe(anchorParams().get("original"));
+  click("Cumulative");
+  expect(screen.queryByRole("region", { name: "Chart selection" })).toBeNull();
+  click("Select 02 Jan 2026");
+  expect(
+    chartSelection().getByText(/Cumulative through 2026-01-02/),
+  ).toBeVisible();
+  expect(chartSelection().getByText("7")).toBeVisible();
+  expect(anchorParams().has("start")).toBe(false);
+  expect(anchorParams().get("range")).toBe("cumulative");
+  expect(anchorParams().get("from")).toContain("mode=cumulative");
+  click("Browser back");
+  click("Browser back");
+  expect(
+    await screen.findByRole("region", { name: "Chart selection" }),
+  ).toHaveTextContent("01 Jan 2026");
+  click("Browser forward");
+  click("Browser forward");
+  expect(
+    await screen.findByRole("region", { name: "Chart selection" }),
+  ).toHaveTextContent("Cumulative through");
+  click("Clear selection");
+  expect(screen.getByLabelText("Current query")).not.toHaveTextContent(
+    "selection_chart",
+  );
+});
+
+test("calendar and recurring points commit independently of previews and average mode", async () => {
+  const { summaries } = mockSelectionApis();
+  renderAnalytics(trendsUrl);
+  const calendar = await screen.findByRole("gridcell", {
+    name: /1 January 2026: 2 check-ins/,
+  });
+  fireEvent.focus(calendar);
+  expect(summaries).not.toHaveBeenCalled();
+  fireEvent.click(calendar);
+  expect(anchorParams().get("start")).toBe("2026-01-01");
+  expect(anchorParams().get("end")).toBe("2026-01-01");
+
+  click("Select Thursday");
+  expect(anchorParams().get("weekday")).toBe("3");
+  expect(anchorParams().get("end")).toBe("2026-01-02");
+  const count = summaries.mock.calls.length;
+  selectMode("average");
+  expect(chartSelection().getByText("2.00")).toBeVisible();
+  expect(summaries).toHaveBeenCalledTimes(count);
+
+  click("Select 00:00–01:00");
+  expect(anchorParams().get("hour")).toBe("0");
+  expect(anchorParams().has("weekday")).toBe(false);
+  expect(chartSelection().getByText("1.00")).toBeVisible();
+
+  const cell = screen.getByRole("gridcell", { name: /Thursday, 00:00–00:59/ });
+  fireEvent.keyDown(cell, { key: "Enter" });
+  expect(anchorParams().get("weekday")).toBe("3");
+  expect(anchorParams().get("hour")).toBe("0");
+  const selectedCalls = summaries.mock.calls.length;
+  fireEvent.pointerEnter(
+    screen.getByRole("gridcell", { name: /Thursday, 01:00–01:59/ }),
+  );
+  expect(anchorParams().get("hour")).toBe("0");
+  expect(summaries).toHaveBeenCalledTimes(selectedCalls);
+  fireEvent.change(screen.getByLabelText("Activity metric"), {
+    target: { value: "repeats" },
+  });
+  expect(anchorParams().get("activity")).toBe("repeats");
+  expect(anchorParams().get("hour")).toBe("0");
+  expect(chartSelection().getByText("1.00")).toBeVisible();
+
+  click("Select Monday");
+  expect(
+    chartSelection().getByText("Unavailable (no occurrences)"),
+  ).toBeVisible();
+  expect(
+    chartSelection().getByRole("button", { name: "Explore check-ins" }),
+  ).toBeDisabled();
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(screen.getByLabelText("Current query")).not.toHaveTextContent(
+    "selection_chart",
+  );
+});
+
+test("summary requests abort on selection changes and a late response cannot replace current results", async () => {
+  let finish: (value: Response) => void = () => undefined;
+  const { summaries, scopes } = mockSelectionApis(() =>
+    summaries.mock.calls.length === 1
+      ? new Promise<Response>((resolve) => {
+          finish = resolve;
+        })
+      : Response.json({}, { status: 503 }),
+  );
+  renderAnalytics(
+    `${overviewUrl}&selection_chart=activity&selection_bucket=2026-01-01`,
+  );
+  expect(await screen.findByText("Loading…", { exact: true })).toBeVisible();
+  expect(
+    chartSelection().getByRole("link", { name: "Explore check-ins" }),
+  ).toBeVisible();
+  click("Select 02 Jan 2026");
+  expect(await screen.findByText("Unavailable", { exact: true })).toBeVisible();
+  expect(summaries.mock.calls[0][1].signal?.aborted).toBe(true);
+  await act(async () => finish(summaryResponse(99)));
+  expect(
+    chartSelection().getByText("Unavailable", { exact: true }),
+  ).toBeVisible();
+  expect(chartSelection().queryByText("99")).toBeNull();
+  expect(scopes).not.toHaveBeenCalled();
+  click("Clear selection");
+  expect(summaries.mock.calls[1][1].signal?.aborted).toBe(true);
+});
+
+test.each([
+  "selection_chart=activity&selection_bucket=2026-01-03",
+  "selection_chart=activity&selection_bucket=2026-01-01&selection_hour=0",
+  "selection_chart=activity&selection_bucket=2026-01-01&selection_bucket=2026-01-02",
+  "selection_chart=cumulative&selection_bucket=2026-01-01",
+])(
+  "discards incompatible and obsolete Analytics selection %s",
+  async (metadata) => {
+    const { summaries } = mockSelectionApis();
+    renderAnalytics(`${overviewUrl}&${metadata}`);
+    await screen.findByRole("button", { name: "Select 01 Jan 2026" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current query")).not.toHaveTextContent(
+        "selection_chart",
+      ),
+    );
+    expect(summaries).not.toHaveBeenCalled();
+  },
+);
+
+test("returning after modifying Explorer filters restores the original committed chart selection", async () => {
+  const { scopes } = mockSelectionApis();
+  render(
+    <MemoryRouter
+      initialEntries={[
+        `${trendsUrl}&distribution=average&selection_chart=weekday_hour&selection_weekday=3&selection_hour=0`,
+      ]}
+    >
+      <Routes>
+        <Route path="/analytics" element={<Analytics />} />
+        <Route path="/explore/checkins" element={<ExplorerCheckins />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const explore = await screen.findByRole("link", {
+    name: "Explore matching beers",
+  });
+  fireEvent.click(explore);
+  await waitFor(() => expect(scopes).toHaveBeenCalled());
+  click("Remove Local hour filter");
+  expect(
+    await screen.findByText(
+      /Current filters differ from the original selection/,
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("link", { name: /Back to Analytics/ }));
+  expect(
+    await screen.findByRole("heading", { name: "Thursday, 00:00–00:59" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Distribution display mode")).toHaveValue(
+    "average",
+  );
+  expect(anchorParams().get("hour")).toBe("0");
+  expect(anchorParams().get("weekday")).toBe("3");
+});
+
+test("recomputes a retained bucket after reporting edits and clears on zoom or incompatible granularity", async () => {
+  const requests = vi.fn((input: string) => {
+    const url = new URL(input, "http://localhost");
+    if (url.pathname.endsWith("/summary"))
+      return Promise.resolve(summaryResponse(1));
+    const { searchParams } = url;
+    const start = searchParams.get("start")!;
+    const end = searchParams.get("end")!;
+    const granularity = searchParams.get("granularity");
+    return Promise.resolve(
+      Response.json({
+        ...sample,
+        start,
+        end,
+        granularity,
+        buckets: [
+          {
+            ...sample.buckets[0],
+            key: granularity === "month" ? "2026-01" : start,
+            label: granularity === "month" ? "Jan 2026" : "02 Jan 2026",
+            start,
+            end,
+          },
+        ],
+      }),
+    );
+  });
+  vi.stubGlobal("fetch", requests);
+  renderAnalytics(
+    `${overviewUrl.replace("granularity=day", "granularity=month")}&selection_chart=activity&selection_bucket=2026-01`,
+  );
+  await screen.findByRole("region", { name: "Chart selection" });
+  expect(anchorParams().get("start")).toBe("2026-01-01");
+  fireEvent.change(screen.getByLabelText("Start date"), {
+    target: { value: "2026-01-02" },
+  });
+  await waitFor(() => expect(anchorParams().get("start")).toBe("2026-01-02"));
+  expect(anchorParams().get("end")).toBe("2026-01-02");
+  click("Zoom into Jan 2026");
+  await waitFor(() =>
+    expect(screen.getByLabelText("Current query")).toHaveTextContent(
+      "zoom=month",
+    ),
+  );
+  expect(screen.queryByRole("region", { name: "Chart selection" })).toBeNull();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Select Jan 2026" }),
+  );
+  fireEvent.change(screen.getByLabelText("Granularity"), {
+    target: { value: "day" },
+  });
+  await screen.findByRole("button", { name: "Select 02 Jan 2026" });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Current query")).not.toHaveTextContent(
+      "selection_chart",
+    ),
+  );
 });

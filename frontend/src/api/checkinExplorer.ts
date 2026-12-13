@@ -57,6 +57,17 @@ export async function fetchCheckinResults(
   return response.json();
 }
 
+export async function fetchCheckinSummary(
+  query: string,
+  signal: AbortSignal,
+): Promise<CheckinSummary> {
+  const response = await apiFetch(`/api/v1/explore/checkins/summary?${query}`, {
+    signal,
+  });
+  if (!response.ok) throw new ApiError(response.status);
+  return response.json();
+}
+
 const entityPaths = {
   beer_id: "beers",
   brewery_id: "breweries",

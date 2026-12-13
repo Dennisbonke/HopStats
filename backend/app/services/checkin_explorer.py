@@ -9,6 +9,7 @@ from ..schemas.checkin_explorer import (
     CheckinBeer,
     CheckinExplorerQuery,
     CheckinExplorerSummary,
+    CheckinScope,
     CheckinTextOptions,
     PopulationBeers,
     PopulationCheckin,
@@ -50,11 +51,10 @@ class CheckinExplorer:
     def __init__(self, session: Session):
         self.session = session
 
-    def results(
-        self, user_id: int, query: CheckinExplorerQuery
-    ) -> PopulationCheckins | PopulationBeers:
-        begin_sqlite_transaction(self.session)
-        population = checkin_population(user_id, query).subquery("checkin_population")
+    def summary(self, user_id: int, scope: CheckinScope) -> CheckinExplorerSummary:
+        return self._summary(checkin_population(user_id, scope).subquery())
+
+    def _summary(self, population) -> CheckinExplorerSummary:
         total, beers, rated, rating_sum = self.session.execute(
             select(
                 func.count(),
@@ -63,13 +63,20 @@ class CheckinExplorer:
                 _rating_sum(population.c.rating),
             ).select_from(population)
         ).one()
-        summary = CheckinExplorerSummary(
+        return CheckinExplorerSummary(
             total_checkins=total,
             distinct_beers=beers,
             rated_checkins=rated,
             average_rating=_average(rating_sum, rated),
         )
-        count = beers if query.view == "beers" else total
+
+    def results(
+        self, user_id: int, query: CheckinExplorerQuery
+    ) -> PopulationCheckins | PopulationBeers:
+        begin_sqlite_transaction(self.session)
+        population = checkin_population(user_id, query).subquery("checkin_population")
+        summary = self._summary(population)
+        count = summary.distinct_beers if query.view == "beers" else summary.total_checkins
         pages = ceil(count / query.page_size)
         page = min(query.page, pages or 1)
         offset = (page - 1) * query.page_size

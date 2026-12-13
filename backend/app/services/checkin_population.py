@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select, tuple_
+from sqlalchemy import Integer, cast, func, or_, select, tuple_
 from sqlalchemy.orm import aliased
 
 from ..models import Beer, Brewery, Checkin, Venue
@@ -12,6 +12,14 @@ from ..schemas.checkin_explorer import CheckinScope
 
 def utc_boundary(day: date, tz: ZoneInfo) -> datetime:
     return datetime.combine(day, time.min, tzinfo=tz).astimezone(UTC).replace(tzinfo=None)
+
+
+def local_bucket(timestamp, timezone: str):
+    return func.checkin_local_bucket(timestamp, timezone)
+
+
+def local_weekday(day):
+    return (cast(func.strftime("%w", day), Integer) + 6) % 7
 
 
 def discovery_order(checkin):
@@ -118,6 +126,13 @@ def checkin_population(user_id: int, scope: CheckinScope):
             query = query.where(column > low if exclude_low else column >= low)
         if high is not None:
             query = query.where(column < high if exclude_high else column <= high)
+
+    if scope.weekday is not None or scope.hour is not None:
+        bucket = local_bucket(Checkin.occurred_at_utc, scope.timezone)
+        if scope.weekday is not None:
+            query = query.where(local_weekday(func.substr(bucket, 1, 10)) == scope.weekday)
+        if scope.hour is not None:
+            query = query.where(cast(func.substr(bucket, 12, 2), Integer) == scope.hour)
 
     if scope.activity != "all":
         previous = aliased(Checkin, name="previous_checkin")

@@ -374,3 +374,152 @@ def test_summary_and_page_use_same_read_snapshot(client, population, view):
     assert earlier["summary"]["total_checkins"] == 4
     assert (earlier["items"][0]["checkin_count"] if view == "beers" else len(earlier["items"])) == 4
     assert results(client, view=view, beer_id=population["beer"])["summary"]["total_checkins"] == 5
+
+
+def summary(client, **params):
+    response = client.get(f"{PREFIX}/summary", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("endpoint", [PREFIX, f"{PREFIX}/summary"])
+@pytest.mark.parametrize(
+    "query", ["weekday=7", "weekday=-1", "hour=24", "hour=0.0", "hour=", "weekday=0&weekday=1"]
+)
+def test_invalid_recurring_filters(client, endpoint, query):
+    assert client.get(f"{endpoint}?{query}").status_code == 422
+
+
+def test_recurring_filters_and_summary(client, population):
+    scope = {
+        "start": "2025-12-01",
+        "end": "2025-12-31",
+        "weekday": 0,
+        "hour": 11,
+        "brewery_id": population["brewery"],
+    }
+    checkins = results(client, **scope, page_size=1, page=2)
+    beers = results(client, **scope, view="beers")
+    assert ids(checkins) == [population["discovery"]]
+    assert checkins["total"] == 3 and beers["total"] == 2
+    assert {row["name"]: row["checkin_count"] for row in beers["items"]} == {
+        "Midnight Stout": 1,
+        "Apricot": 2,
+    }
+    assert (
+        summary(client, **scope)
+        == checkins["summary"]
+        == beers["summary"]
+        == {
+            "total_checkins": 3,
+            "distinct_beers": 2,
+            "rated_checkins": 2,
+            "average_rating": 3,
+        }
+    )
+    assert ids(results(client, **scope, activity="discoveries")) == [population["discovery"]]
+    assert ids(results(client, **scope, activity="repeats", rating_min=4)) == [population["late"]]
+    assert ids(results(client, weekday=0, hour=0)) == [population["zero"]]
+    assert ids(results(client, hour=23)) == [population["bare"]]
+    assert ids(results(client, weekday=6, hour=23, timezone="UTC")) == [population["zero"]]
+    assert summary(client, weekday=6, hour=23)["distinct_beers"] == 0
+    assert summary(client, **scope, unrated=True)["rated_checkins"] == 0
+    assert summary(client, hour=0, beer_id=population["private"])["total_checkins"] == 0
+    assert client.get(f"{PREFIX}/summary?weekday=2&timezone=Invalid/Timezone").status_code == 422
+    assert client.get(f"{PREFIX}/summary?page=1").status_code == 422
+    client.cookies.clear()
+    assert client.get(f"{PREFIX}/summary").status_code == 401
+
+
+@pytest.mark.parametrize("timezone", ["Europe/Amsterdam", "America/New_York"])
+def test_temporal_chart_populations(client, population, timezone):
+    # Amsterdam's repeated 02:00, one record on each side of the spring gap,
+    # and a local date rollover. All share the same lifetime beer identity.
+    moments = [
+        "2025-03-29T23:59:59.999999",
+        "2025-03-30T00:59:59.999999",
+        "2025-03-30T01:00:00",
+        "2025-10-25T22:00:00",
+        "2025-10-26T00:30:00",
+        "2025-10-26T01:30:00",
+    ]
+    with db.SessionLocal.begin() as session:
+        session.add_all(
+            Checkin(
+                user_id=population["user"],
+                beer_id=population["beer"],
+                occurred_at_utc=datetime.fromisoformat(moment),
+                source_system="test",
+                external_id=f"dst-{index}",
+            )
+            for index, moment in enumerate(moments)
+        )
+    dates = {"start": "2025-10-26", "end": "2025-12-15", "timezone": timezone}
+    chart = client.get("/api/v1/analytics/checkins", params={**dates, "granularity": "month"})
+    assert chart.status_code == 200
+    chart = chart.json()
+    assert chart["cumulative_baseline_checkins"] > 0
+    trends = client.get("/api/v1/analytics/drinking-trends", params=dates)
+    assert trends.status_code == 200
+    trends = trends.json()
+    selected_weekday = 6 if timezone == "Europe/Amsterdam" else 0
+    selected_hour = 2 if timezone == "Europe/Amsterdam" else 5
+    weekday_row = trends["weekday"][selected_weekday]
+    hourly_row = trends["hourly"][selected_hour]
+    cell = trends["weekday_hour"][selected_weekday * 24 + selected_hour]
+    assert weekday_row["days_in_period"] > 0
+    for activity, metric, bucket_metric in (
+        ("all", "total", "total_checkins"),
+        ("discoveries", "discoveries", "new_discoveries"),
+        ("repeats", "repeats", "repeat_checkins"),
+    ):
+        for bucket in [chart["buckets"][0], chart["buckets"][-1]]:
+            assert (
+                summary(
+                    client,
+                    start=bucket["start"],
+                    end=bucket["end"],
+                    timezone=timezone,
+                    activity=activity,
+                )["total_checkins"]
+                == bucket[bucket_metric]
+            )
+            accumulated = {
+                "all": bucket["cumulative_checkins"],
+                "discoveries": bucket["cumulative_discoveries"],
+                "repeats": bucket["cumulative_checkins"] - bucket["cumulative_discoveries"],
+            }[activity]
+            assert (
+                summary(client, end=bucket["end"], timezone=timezone, activity=activity)[
+                    "total_checkins"
+                ]
+                == accumulated
+            )
+        day = trends["daily"][0]
+        assert (
+            summary(
+                client, start=day["date"], end=day["date"], timezone=timezone, activity=activity
+            )["total_checkins"]
+            == day[metric]
+        )
+        for row, predicates in [
+            (weekday_row, {"weekday": selected_weekday}),
+            (hourly_row, {"hour": selected_hour}),
+            (cell, {"weekday": selected_weekday, "hour": selected_hour}),
+        ]:
+            assert (
+                summary(client, **dates, **predicates, activity=activity)["total_checkins"]
+                == row[metric]
+            )
+    for row in trends["weekday"]:
+        assert summary(client, **dates, weekday=row["weekday"])["total_checkins"] == row["total"]
+
+    if timezone == "Europe/Amsterdam":
+        assert cell["total"] == 2
+        spring = {"start": "2025-03-30", "end": "2025-03-30", "timezone": timezone}
+        assert summary(client, **spring, weekday=6, hour=2)["total_checkins"] == 0
+        assert summary(client, **spring, weekday=6, hour=1)["total_checkins"] == 1
+        assert summary(client, **spring, weekday=6, hour=0)["total_checkins"] == 1
+        assert summary(client, **spring, weekday=6, hour=3)["total_checkins"] == 1
+        exact = {"start_at": "2025-03-30T00:59:59.999999Z", "end_before": "2025-03-30T01:00:00Z"}
+        assert summary(client, **exact, weekday=6, hour=1)["total_checkins"] == 1

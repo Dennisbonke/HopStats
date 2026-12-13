@@ -6,6 +6,8 @@ export const scopeLabels = {
   start: "Start date",
   end: "End date",
   timezone: "Timezone",
+  weekday: "Weekday",
+  hour: "Local hour",
   start_at: "From timestamp",
   end_before: "Before timestamp",
   beer_id: "Beer",
@@ -32,6 +34,27 @@ export const scopeLabels = {
   activity: "Activity",
 } as const;
 
+export const weekdayNames = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+
+export function localHourRange(hour: number) {
+  const clock = (value: number) => `${String(value % 24).padStart(2, "0")}:00`;
+  return `${clock(hour)}–${clock(hour + 1)}`;
+}
+
+export function recurringValue(key: "weekday" | "hour", raw: string | null) {
+  if (raw === null || !/^[0-9]{1,2}$/.test(raw)) return undefined;
+  const value = Number(raw);
+  return value <= (key === "weekday" ? 6 : 23) ? value : undefined;
+}
+
 export type Activity = "all" | "discoveries" | "repeats";
 export type CheckinView = "checkins" | "beers";
 export type CheckinSort = "newest" | "oldest" | "rating_desc" | "rating_asc";
@@ -40,12 +63,17 @@ type ScopeFlag = (typeof scopeFlags)[number];
 
 export type CheckinScope = Partial<
   Record<
-    Exclude<ScopeKey, ScopeFlag | "activity" | "venue_country_state">,
+    Exclude<
+      ScopeKey,
+      ScopeFlag | "activity" | "venue_country_state" | "weekday" | "hour"
+    >,
     string
   >
 > &
   Partial<Record<ScopeFlag, "true">> & {
     activity?: Activity;
+    weekday?: number;
+    hour?: number;
     venue_country_state?: "unknown" | "no_venue";
   };
 
@@ -92,7 +120,10 @@ const originPaths: Record<DrilldownSource, RegExp> = {
   style: /^\/explore\/styles\/[1-9][0-9]{0,18}$/,
 };
 
-function safeDrilldownReturn(source: DrilldownSource, destination: string) {
+export function safeDrilldownReturn(
+  source: DrilldownSource,
+  destination: string,
+) {
   if (
     destination.length > 2000 ||
     !destination.startsWith("/") ||
@@ -125,7 +156,7 @@ export function scopeParams(scope: CheckinScope) {
   const params = new URLSearchParams();
   for (const key of scopeKeys) {
     const value = scope[key];
-    if (value) params.set(key, value);
+    if (value !== undefined && value !== "") params.set(key, String(value));
   }
   return params;
 }
@@ -142,6 +173,11 @@ export function validCheckinEntityId(id: string) {
 
 function normalizedScope(scope: CheckinScope) {
   const values = scopeParams(scope);
+  for (const key of ["weekday", "hour"] as const) {
+    const value = scope[key];
+    if (value !== undefined && recurringValue(key, String(value)) === undefined)
+      return null;
+  }
   if (scope.activity === "all") values.delete("activity");
   if (scope.search) {
     // SQLite's literal name search folds ASCII case.
@@ -164,7 +200,13 @@ function normalizedScope(scope: CheckinScope) {
     const zone = new Intl.DateTimeFormat("en", {
       timeZone: scope.timezone ?? "Europe/Amsterdam",
     }).resolvedOptions().timeZone;
-    if ((scope.start || scope.end) && zone !== "Europe/Amsterdam")
+    if (
+      (scope.start ||
+        scope.end ||
+        scope.weekday !== undefined ||
+        scope.hour !== undefined) &&
+      zone !== "Europe/Amsterdam"
+    )
       values.set("timezone", zone);
     else values.delete("timezone");
   } catch {
@@ -347,7 +389,14 @@ function readScope(params: URLSearchParams) {
       error = "Use one value per check-in filter.";
   }
   for (const key of scopeKeys) {
-    const value = params.get(key)?.trim();
+    const raw = params.get(key);
+    if (key === "weekday" || key === "hour") {
+      const value = recurringValue(key, raw);
+      if (value !== undefined) scope[key] = value;
+      else if (raw !== null) error = `Invalid ${scopeLabels[key]} filter.`;
+      continue;
+    }
+    const value = raw?.trim();
     if (!value) continue;
     const maxLength = key === "search" ? 200 : 100;
     if (value.length > maxLength) {

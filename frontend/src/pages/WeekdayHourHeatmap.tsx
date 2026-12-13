@@ -1,3 +1,4 @@
+import AnalyticsSelectionSummary from "../components/AnalyticsSelectionSummary";
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { ActivityMetric } from "../utils/calendar";
@@ -163,11 +164,17 @@ export default function WeekdayHourHeatmap({
   metric,
   mode,
   reportingPeriod,
+  committed,
+  onSelect,
+  onClear,
 }: {
   trends: DrinkingTrends;
   metric: ActivityMetric;
   mode: "total" | "average";
   reportingPeriod: string;
+  committed?: { weekday: number; hour: number } | null;
+  onSelect?: (weekday: number, hour: number) => void;
+  onClear?: () => void;
 }) {
   const cells = useMemo(
     () => buildHeatmapCells(trends, metric, mode),
@@ -177,8 +184,15 @@ export default function WeekdayHourHeatmap({
     () => heatmapBands(cells.map((cell) => cell.value ?? 0)),
     [cells],
   );
-  const [focused, setFocused] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [focused, setFocused] = useState(() =>
+    committed ? committed.weekday * 24 + committed.hour : 0,
+  );
+  const [localSelection, setLocalSelection] = useState<number | null>(null);
+  const selected =
+    committed === undefined
+      ? localSelection
+      : committed && committed.weekday * 24 + committed.hour;
+  const committedCell = selected === null ? null : cells[selected];
   const [previewed, setPreviewed] = useState<number | null>(null);
   const previewSource = useRef<"pointer" | "keyboard" | null>(null);
   const lastPointerPosition = useRef<{ x: number; y: number } | null>(null);
@@ -195,6 +209,13 @@ export default function WeekdayHourHeatmap({
     [bands, mode],
   );
   const hasActivity = cells.some((cell) => cell.count > 0);
+
+  function commit(index: number) {
+    if (onSelect) onSelect(cells[index].weekday, cells[index].hour);
+    else setLocalSelection(index);
+    setPreviewed(null);
+    previewSource.current = null;
+  }
 
   function moveFocus(index: number) {
     const next = Math.min(cells.length - 1, Math.max(0, index));
@@ -223,9 +244,7 @@ export default function WeekdayHourHeatmap({
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      setSelected(index);
-      setPreviewed(null);
-      previewSource.current = null;
+      commit(index);
     }
   }
 
@@ -332,11 +351,7 @@ export default function WeekdayHourHeatmap({
                     previewSource.current = "keyboard";
                     setPreviewed(index);
                   }}
-                  onClick={() => {
-                    setSelected(index);
-                    setPreviewed(null);
-                    previewSource.current = null;
-                  }}
+                  onClick={() => commit(index)}
                   onKeyDown={(event) => onCellKeyDown(event, index)}
                   data-heat-level={cell.level}
                   data-value={valueText}
@@ -376,7 +391,7 @@ export default function WeekdayHourHeatmap({
         aria-live="polite"
         aria-atomic="true"
       >
-        {selectedCell ? (
+        {selectedCell && (!onClear || selectedCell !== committedCell) ? (
           <>
             <h4>
               {DAYS[selectedCell.weekday]}, {hourLabel(selectedCell.hour)}
@@ -419,9 +434,28 @@ export default function WeekdayHourHeatmap({
             </dl>
           </>
         ) : (
-          <p>
-            Focus and select a cell to inspect its check-in count and average.
-          </p>
+          !committedCell && (
+            <p>
+              Focus and select a cell to inspect its check-in count and average.
+            </p>
+          )
+        )}
+        {committedCell && onClear && (
+          <AnalyticsSelectionSummary
+            label={`${DAYS[committedCell.weekday]}, ${hourLabel(committedCell.hour)}`}
+            scope={{
+              start: trends.start,
+              end: trends.end,
+              timezone: trends.timezone,
+              weekday: committedCell.weekday,
+              hour: committedCell.hour,
+            }}
+            metric={metric}
+            count={committedCell.count}
+            denominator={committedCell.denominator}
+            denominatorLabel="Weekday occurrences"
+            onClear={onClear}
+          />
         )}
       </section>
       <details className="weekday-hour-data">
