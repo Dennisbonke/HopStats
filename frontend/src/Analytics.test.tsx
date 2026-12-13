@@ -1926,6 +1926,13 @@ const interactiveTrends = {
 function mockSelectionApis(
   summary: (url: URL, init: RequestInit) => Response | Promise<Response> = () =>
     summaryResponse(1),
+  {
+    overview = () => Response.json(sample),
+    trends = () => Response.json(interactiveTrends),
+  }: {
+    overview?: (url: URL) => Response | Promise<Response>;
+    trends?: (url: URL) => Response | Promise<Response>;
+  } = {},
 ) {
   const summaries = vi.fn(summary);
   const scopes = vi.fn(checkinResults);
@@ -1936,9 +1943,9 @@ function mockSelectionApis(
       if (url.pathname.endsWith("/checkins/summary"))
         return Promise.resolve(summaries(url, init));
       if (url.pathname.endsWith("/analytics/checkins"))
-        return Promise.resolve(Response.json(sample));
+        return Promise.resolve(overview(url));
       if (url.pathname.endsWith("/drinking-trends"))
-        return Promise.resolve(Response.json(interactiveTrends));
+        return Promise.resolve(trends(url));
       if (url.pathname.endsWith("/explore/checkins"))
         return Promise.resolve(Response.json(scopes(url.searchParams)));
       throw new Error(`Unexpected request ${url}`);
@@ -2194,3 +2201,238 @@ test("recomputes a retained bucket after reporting edits and clears on zoom or i
     ),
   );
 });
+
+function pendingResponse() {
+  let resolve!: (response: Response) => void;
+  const response = new Promise<Response>((finish) => {
+    resolve = finish;
+  });
+  return { response, resolve };
+}
+
+const januaryCalendarSelection =
+  "&selection_chart=calendar&selection_date=2026-01-01";
+const currentQuery = () => screen.getByLabelText("Current query");
+
+test("clears the calendar selection when All-time bounds resolve empty and keeps it cleared on recovery", async () => {
+  const bounds = pendingResponse();
+  const overview = vi.fn(() => bounds.response);
+  mockSelectionApis(undefined, { overview });
+  render(
+    <MemoryRouter initialEntries={[trendsUrl]}>
+      <QueryView />
+      <HistoryControls />
+      <Analytics />
+    </MemoryRouter>,
+  );
+  fireEvent.click(
+    await screen.findByRole("gridcell", {
+      name: /^Thursday, 1 January 2026: 2 check-ins/,
+    }),
+  );
+  expect(currentQuery()).toHaveTextContent("selection_date=2026-01-01");
+
+  fireEvent.change(screen.getByLabelText("Reporting period"), {
+    target: { value: "all" },
+  });
+  await waitFor(() => expect(overview).toHaveBeenCalled());
+  expect(currentQuery()).toHaveTextContent("selection_date=2026-01-01");
+  await act(async () =>
+    bounds.resolve(
+      Response.json({
+        ...sample,
+        start: null,
+        end: null,
+        buckets: [],
+      }),
+    ),
+  );
+  await screen.findByText("No check-ins are available for All time.");
+  expect(currentQuery()).not.toHaveTextContent("selection_");
+
+  fireEvent.change(screen.getByLabelText("Reporting period"), {
+    target: { value: "custom" },
+  });
+  await screen.findByRole("grid", { name: /2026 daily activity/ });
+  expect(currentQuery()).not.toHaveTextContent("selection_");
+  expect(screen.queryByRole("region", { name: "Chart selection" })).toBeNull();
+
+  click("Browser back");
+  expect(currentQuery()).not.toHaveTextContent("selection_");
+  expect(currentQuery()).toHaveTextContent("period=custom");
+});
+
+test("clears a calendar selection when edited dates no longer define a reporting range", async () => {
+  mockSelectionApis();
+  renderAnalytics(trendsUrl + januaryCalendarSelection);
+  await screen.findByRole("region", { name: "Chart selection" });
+  fireEvent.change(screen.getByLabelText("Start date"), {
+    target: { value: "2026-01-03" },
+  });
+  expect(
+    screen.getByText("Start date must be on or before end date."),
+  ).toBeVisible();
+  expect(currentQuery()).not.toHaveTextContent("selection_");
+  fireEvent.change(screen.getByLabelText("Start date"), {
+    target: { value: "2026-01-01" },
+  });
+  await screen.findByRole("grid", { name: /2026 daily activity/ });
+  expect(currentQuery()).not.toHaveTextContent("selection_");
+});
+
+test.each([
+  [
+    "reporting range",
+    trendsUrl + "&selection_chart=calendar&selection_date=2026-01-03",
+  ],
+  [
+    "calendar year",
+    trendsUrl.replace("start=2026-01-01", "start=2025-12-31") +
+      "&selection_chart=calendar&selection_date=2025-12-31",
+  ],
+])(
+  "clears a calendar selection outside the %s before chart data arrives",
+  async (_, url) => {
+    const chart = pendingResponse();
+    const { summaries } = mockSelectionApis(undefined, {
+      trends: () => chart.response,
+    });
+    renderAnalytics(url);
+    await screen.findByText("Loading calendar activity…");
+    expect(currentQuery()).not.toHaveTextContent("selection_");
+    expect(summaries).not.toHaveBeenCalled();
+  },
+);
+
+test("keeps a valid calendar selection while replacement chart data loads or fails", async () => {
+  const replacement = pendingResponse();
+  const { summaries } = mockSelectionApis(undefined, {
+    trends: (url) =>
+      url.searchParams.get("end") === "2026-01-03" &&
+      !url.searchParams.has("daily")
+        ? replacement.response
+        : Response.json(interactiveTrends),
+  });
+  renderAnalytics(trendsUrl + januaryCalendarSelection);
+  await screen.findByRole("region", { name: "Chart selection" });
+  expect(summaries).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(screen.getByLabelText("End date"), {
+    target: { value: "2026-01-03" },
+  });
+  await screen.findByText("Loading calendar activity…");
+  expect(currentQuery()).toHaveTextContent("selection_date=2026-01-01");
+  expect(screen.queryByRole("region", { name: "Chart selection" })).toBeNull();
+  expect(summaries).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    replacement.resolve(
+      Response.json(
+        { detail: "Calendar is temporarily unavailable" },
+        { status: 503 },
+      ),
+    ),
+  );
+  await screen.findByText("Calendar is temporarily unavailable");
+  expect(currentQuery()).toHaveTextContent("selection_date=2026-01-01");
+  fireEvent.change(screen.getByLabelText("End date"), {
+    target: { value: "2026-01-02" },
+  });
+  expect(
+    await screen.findByRole("region", { name: "Chart selection" }),
+  ).toHaveTextContent("1 January 2026");
+});
+
+test("Back and Forward restore calendar selections across non-overlapping reporting ranges", async () => {
+  mockSelectionApis(undefined, {
+    trends: (url) =>
+      Response.json({
+        ...interactiveTrends,
+        start: url.searchParams.get("start"),
+        end: url.searchParams.get("end"),
+      }),
+  });
+  const first =
+    trendsUrl.replace("end=2026-01-02", "end=2026-01-01") +
+    januaryCalendarSelection;
+  const second =
+    trendsUrl.replace("start=2026-01-01", "start=2026-01-02") +
+    januaryCalendarSelection.replace(
+      "selection_date=2026-01-01",
+      "selection_date=2026-01-02",
+    );
+  render(
+    <MemoryRouter initialEntries={[first, second]}>
+      <QueryView />
+      <HistoryControls />
+      <Analytics />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByRole("region", { name: "Chart selection" }),
+  ).toHaveTextContent("2 January 2026");
+  click("Browser back");
+  await waitFor(() =>
+    expect(chartSelection().getByRole("heading")).toHaveTextContent(
+      "1 January 2026",
+    ),
+  );
+  click("Browser forward");
+  await waitFor(() =>
+    expect(chartSelection().getByRole("heading")).toHaveTextContent(
+      "2 January 2026",
+    ),
+  );
+});
+
+test.each([
+  {
+    previous: "successful",
+    initial: () => summaryResponse(2),
+    oldText: "2",
+    current: () => summaryResponse(1),
+    newText: "1",
+  },
+  {
+    previous: "failed",
+    initial: () => Response.json({}, { status: 503 }),
+    oldText: "Unavailable",
+    current: () => Response.json({}, { status: 503 }),
+    newText: "Unavailable",
+  },
+])(
+  "loads a fresh summary when revisiting a $previous population",
+  async ({ initial, oldText, current, newText }) => {
+    const b = pendingResponse();
+    const newA = pendingResponse();
+    const { summaries } = mockSelectionApis(() => {
+      if (summaries.mock.calls.length === 1) return initial();
+      return summaries.mock.calls.length === 2 ? b.response : newA.response;
+    });
+    renderAnalytics(overviewUrl);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Select 01 Jan 2026" }),
+    );
+    const beerCount = () =>
+      chartSelection().getByText("Distinct matching beers").nextElementSibling;
+    await waitFor(() => expect(beerCount()).toHaveTextContent(oldText));
+
+    click("Select 02 Jan 2026");
+    expect(beerCount()).toHaveTextContent("Loading…");
+    click("Select 01 Jan 2026");
+    expect(beerCount()).toHaveTextContent("Loading…");
+    expect(
+      chartSelection().getByText("Matching check-ins").nextElementSibling,
+    ).toHaveTextContent("2");
+    expect(anchorParams().get("start")).toBe("2026-01-01");
+    expect(anchorParams("Explore matching beers").get("view")).toBe("beers");
+    expect(summaries).toHaveBeenCalledTimes(3);
+    expect(summaries.mock.calls[1][1].signal?.aborted).toBe(true);
+
+    await act(async () => newA.resolve(current()));
+    expect(beerCount()).toHaveTextContent(newText);
+    await act(async () => b.resolve(summaryResponse(99)));
+    expect(beerCount()).toHaveTextContent(newText);
+    expect(anchorParams().get("start")).toBe("2026-01-01");
+  },
+);

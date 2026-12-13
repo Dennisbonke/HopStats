@@ -21,6 +21,23 @@ const metricLabels: Record<ActivityMetric, string> = {
   repeats: "Repeat check-ins",
 };
 
+function MatchingBeerCount({ query }: { query: string }) {
+  const [beers, setBeers] = useState<number | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCheckinSummary(query, controller.signal).then(
+      (summary) => {
+        if (!controller.signal.aborted) setBeers(summary.distinct_beers);
+      },
+      () => {
+        if (!controller.signal.aborted) setBeers(null);
+      },
+    );
+    return () => controller.abort();
+  }, [query]);
+  return beers === undefined ? "Loading…" : (beers ?? "Unavailable");
+}
+
 export default function AnalyticsSelectionSummary({
   label,
   scope,
@@ -67,27 +84,10 @@ export default function AnalyticsSelectionSummary({
     ...scope,
     activity: metric === "total" ? undefined : metric,
   };
-  const key =
+  const summaryQuery =
     count === 0 || metric === "discoveries"
       ? null
       : scopeParams(population).toString();
-  const [result, setResult] = useState<{ key: string; beers: number | null }>();
-  useEffect(() => {
-    if (key === null) return;
-    const controller = new AbortController();
-    fetchCheckinSummary(key, controller.signal).then(
-      (summary) => {
-        if (!controller.signal.aborted)
-          setResult({ key, beers: summary.distinct_beers });
-      },
-      () => {
-        if (!controller.signal.aborted) setResult({ key, beers: null });
-      },
-    );
-    return () => controller.abort();
-  }, [key]);
-  const beers =
-    key === null ? count : result?.key === key ? result.beers : undefined;
   const returnTo = "/analytics" + location.search;
   const returnReady = safeDrilldownReturn("analytics", returnTo) !== null;
   const descriptor = {
@@ -126,7 +126,11 @@ export default function AnalyticsSelectionSummary({
         <div>
           <dt>Distinct matching beers</dt>
           <dd aria-live="polite">
-            {beers === undefined ? "Loading…" : (beers ?? "Unavailable")}
+            {summaryQuery === null ? (
+              count
+            ) : (
+              <MatchingBeerCount key={summaryQuery} query={summaryQuery} />
+            )}
           </dd>
         </div>
         {denominator !== undefined && (

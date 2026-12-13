@@ -46,6 +46,7 @@ import {
 import { validDay } from "./explorerState";
 import type { ActivityMetric } from "../utils/calendar";
 import DrinkingTrendsView from "./DrinkingTrends";
+import { selectableCalendarDate } from "./CalendarHeatmap";
 import "./Analytics.css";
 
 const TIMEZONE = "Europe/Amsterdam";
@@ -336,6 +337,7 @@ export default function Analytics() {
   const allRangeLoadedForPeriod =
     period === "all" && previousPeriod.current === "all" && allRangeLoaded;
   const allRangeForPeriod = allRangeLoadedForPeriod ? allRange : null;
+  const allTimeEmpty = allRangeLoadedForPeriod && allRangeForPeriod === null;
   const [data, setData] = useState<CheckinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -447,6 +449,18 @@ export default function Analytics() {
   const calendarYear = explicitlySelectedCalendarYear
     ? requestedCalendarYear
     : defaultCalendarYear;
+  // Unresolved All-time bounds stay pending, including after a failed request.
+  const calendarSelectionInvalid =
+    selection?.chart === "calendar" &&
+    (invalidSelectedDates ||
+      allTimeEmpty ||
+      (trendsReportingRange !== null &&
+        calendarYear !== null &&
+        !selectableCalendarDate(
+          selection.date,
+          calendarYear,
+          trendsReportingRange,
+        )));
   const invalidCalendarYear =
     !!rawCalendarYear &&
     (!/^\d{4}$/.test(rawCalendarYear) ||
@@ -557,7 +571,8 @@ export default function Analytics() {
     if (
       !locationFilters.invalid &&
       !invalidView &&
-      !incompatibleGranularityEdit
+      !incompatibleGranularityEdit &&
+      !calendarSelectionInvalid
     )
       writeAnalyticsSelection(urlParams, urlSelection);
     if (trendsReportingRange) {
@@ -605,6 +620,7 @@ export default function Analytics() {
     data?.granularity,
     actualGranularity,
     invalidView,
+    calendarSelectionInvalid,
     locationFilters.invalid,
     location.state,
     trendsReportingRange,
@@ -1113,7 +1129,11 @@ export default function Analytics() {
       <DrinkingTrendsView
         active={view === "trends" && !popFiltersPending}
         metric={metric}
-        selection={!locationFilters.invalid && !invalidView ? selection : null}
+        selection={
+          !locationFilters.invalid && !invalidView && !calendarSelectionInvalid
+            ? selection
+            : null
+        }
         onSelectionChange={chooseSelection}
         onMetricChange={changeMetric}
         range={trendsReportingRange}
@@ -1121,12 +1141,7 @@ export default function Analytics() {
         availableYears={availableCalendarYears}
         onYearChange={changeCalendarYear}
         resolvingAllTime={period === "all" && !allRangeLoadedForPeriod}
-        allTimeEmpty={
-          period === "all" &&
-          allRangeLoadedForPeriod &&
-          !allRangeForPeriod &&
-          !error
-        }
+        allTimeEmpty={allTimeEmpty && !error}
         resolveError={
           period === "all" && !allRangeLoadedForPeriod ? error : null
         }

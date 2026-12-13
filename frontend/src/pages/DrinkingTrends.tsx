@@ -21,7 +21,7 @@ import AnalyticsChartTooltip, {
 } from "../components/AnalyticsChartTooltip";
 import { useChartTooltipInteraction } from "../components/useChartTooltipInteraction";
 import { fetchDrinkingTrends } from "../api/analytics";
-import CalendarHeatmap, { selectableCalendarDate } from "./CalendarHeatmap";
+import CalendarHeatmap from "./CalendarHeatmap";
 import WeekdayHourHeatmap from "./WeekdayHourHeatmap";
 import { yearIntersection } from "../utils/calendar";
 import type { ActivityMetric, ReportingRange } from "../utils/calendar";
@@ -188,20 +188,12 @@ export default function DrinkingTrendsView({
   const validCalendarSelection = !!(
     selectedDate &&
     data &&
-    year !== null &&
-    requestedRange &&
-    selectableCalendarDate(selectedDate, year, requestedRange) &&
     selectedDate >= data.start &&
     selectedDate <= data.end
   );
   useEffect(() => {
     if (!active || !selection) return;
-    if (
-      selection.chart === "calendar" &&
-      year !== null &&
-      data &&
-      !validCalendarSelection
-    )
+    if (selection.chart === "calendar" && data && !validCalendarSelection)
       onSelectionChange(null, true);
     if (
       selection.chart === "weekday" &&
@@ -220,7 +212,6 @@ export default function DrinkingTrendsView({
   }, [
     active,
     selection,
-    year,
     data,
     validCalendarSelection,
     currentDistribution,
