@@ -66,7 +66,8 @@ export function readFilters(params: URLSearchParams): Filters {
 export function writeFilters(params: URLSearchParams, value: Filters) {
   for (const key of FILTER_KEYS) {
     params.delete(key);
-    const values = Array.isArray(value[key]) ? value[key] : [value[key]];
+    const filter = value[key];
+    const values = typeof filter === "string" ? [filter] : filter;
     for (const v of values) if (v) params.append(key, v);
   }
 }

@@ -5,6 +5,7 @@ import type {
   TestCase,
   TestResult,
 } from "@playwright/test/reporter";
+import { asRecord } from "../src/utils/unknown";
 import type { CleanupTiming } from "./api-fixtures";
 
 // Cumulative worker time is not suite wall time: projects/tests run concurrently.
@@ -71,9 +72,12 @@ export default class CleanupReporter implements Reporter {
     summary.totalMs += result.duration;
     for (const annotation of result.annotations) {
       if (annotation.type !== "responsive-cleanup") continue;
-      const timing: CleanupTiming = JSON.parse(annotation.description!);
-      for (const key of Object.keys(timing) as (keyof CleanupTiming)[])
-        summary[key] += timing[key];
+      const timing = asRecord(JSON.parse(annotation.description ?? "null"));
+      for (const key of Object.keys(summary) as (keyof typeof summary)[]) {
+        if (key === "tests" || key === "totalMs") continue;
+        const value = timing?.[key];
+        if (typeof value === "number") summary[key] += value;
+      }
     }
     this.projects.set(name, summary);
   }

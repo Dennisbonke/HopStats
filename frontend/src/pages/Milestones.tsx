@@ -132,11 +132,11 @@ export default function Milestones() {
     } finally {
       setLoading(false);
     }
-  }, [archived, retry]);
+  }, [archived]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, retry]);
 
   const visible = useMemo(() => {
     if (filter === "all" || filter === "archived") return milestones;

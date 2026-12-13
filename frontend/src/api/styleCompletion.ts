@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from "./client";
+import { ApiError, apiFetch, readApiJson } from "./client";
 
 type Catalogue = {
   version: string;
@@ -59,7 +59,7 @@ export async function fetchCompletionView(signal: AbortSignal) {
     signal,
   });
   if (!response.ok) throw new Error("Unable to load style completion");
-  const result: CompletionResponse = await response.json();
+  const result = await readApiJson<CompletionResponse>(response);
   return result.available
     ? { ...result, state: "available" as const }
     : { state: "unavailable" as const };
@@ -133,5 +133,5 @@ export async function fetchCompletionBeers(
     { signal },
   );
   if (!response.ok) throw new ApiError(response.status);
-  return response.json();
+  return readApiJson(response);
 }

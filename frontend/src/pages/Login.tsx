@@ -37,7 +37,7 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
         <div className="brand login-brand">🍺 HopStats</div>
         <h1 id="login-title">Sign in</h1>
         <p className="login-description">Sign in to view your beer data.</p>
-        <form onSubmit={submit}>
+        <form onSubmit={(event) => void submit(event)}>
           <FormField id="login-username" label="Username">
             <input
               name="username"

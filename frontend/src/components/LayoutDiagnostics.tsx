@@ -300,7 +300,7 @@ export default function LayoutDiagnostics() {
       window.visualViewport?.removeEventListener("scroll", onVisualScroll);
       if (raf.current !== null) cancelAnimationFrame(raf.current);
     };
-  }, [record, scheduleFrames]);
+  }, [record, scheduleFrames, touchTracker]);
 
   function toggleCapture() {
     capturing.current = !capturing.current;
@@ -372,7 +372,12 @@ export default function LayoutDiagnostics() {
         <button type="button" onClick={clear}>
           Clear
         </button>
-        <button type="button" onClick={exportJson}>
+        <button
+          type="button"
+          onClick={() => {
+            exportJson().catch(() => setMessage("Unable to export JSON"));
+          }}
+        >
           Copy / export JSON
         </button>
       </div>

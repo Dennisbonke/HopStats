@@ -1,12 +1,6 @@
 /// <reference types="node" />
 import { EventEmitter } from "node:events";
-import type {
-  BrowserContext,
-  Page,
-  Request,
-  Response,
-  Route,
-} from "@playwright/test";
+import type { BrowserContext, Page, Request, Route } from "@playwright/test";
 import { expect, test, vi } from "vitest";
 import {
   guardUnmockedApi,
@@ -43,7 +37,7 @@ test("explicit option mocks precede the guard; escaped APIs fail with their owni
     },
   );
   const abort = vi.fn();
-  const fulfill = vi.fn();
+  const fulfill = vi.fn<(options: { json?: unknown }) => void>();
   const respond = async (path: string) => {
     const url = `http://localhost/api/v1/${path}`;
     const registration = routes.find(
@@ -56,8 +50,9 @@ test("explicit option mocks precede the guard; escaped APIs fail with their owni
     } as unknown as Route);
   };
   await respond("explore/filter-options/breweries?search=&offset=0&limit=25");
+  const expectedItems: unknown = expect.any(Array);
   expect(fulfill.mock.lastCall?.[0].json).toEqual({
-    items: expect.any(Array),
+    items: expectedItems,
     has_more: true,
   });
   await respond("explore/filter-options/breweries?search=&offset=25&limit=25");
@@ -140,7 +135,7 @@ test("reports HTTP and transport failures once per API request with diagnostics"
   events.emit("response", {
     request: () => http,
     status: () => 503,
-  } as Response);
+  });
   events.emit("requestfailed", request("net::ERR_ABORTED"));
   events.emit("requestfailed", request("failed", "/image.png"));
   expect(observer.errors).toEqual([

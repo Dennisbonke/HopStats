@@ -1,5 +1,8 @@
+import { asRecord } from "../utils/unknown";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
+  type Location,
+  NavigationType,
   Link,
   useLocation,
   useNavigationType,
@@ -17,6 +20,7 @@ import { Button, FormField } from "../components/ui";
 
 import BeerArtwork from "../components/BeerArtwork";
 import {
+  readExplorerSavedKey,
   beerDetailUrl,
   safeCatalogueReturn,
   STYLE_COMPLETION_PATH,
@@ -78,13 +82,13 @@ function ratingLabel(beer: ExploreBeer): string {
 }
 
 function BeerCard({ beer }: { beer: ExploreBeer }) {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   return (
     <Link
       className="ui-card ui-card--standard explorer-beer-card"
       to={beerDetailUrl(beer.id, location.search)}
       state={{
-        ...location.state,
+        ...asRecord(location.state),
         explorerEntryKey: explorerEntryKey(location.key),
       }}
       onClick={() =>
@@ -121,9 +125,9 @@ function BeerCard({ beer }: { beer: ExploreBeer }) {
 
 export default function ExplorerBeers() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const completionReturn = safeCatalogueReturn(
-    location.state?.completionReturn,
+    asRecord(location.state)?.completionReturn,
   );
   const navigationType = useNavigationType();
   const restoredEntry = useRef<string | null>(null);
@@ -296,16 +300,16 @@ export default function ExplorerBeers() {
     if (dataKey !== urlStateKey || !data) return;
     if (restoredEntry.current === location.key) return;
     const saved = readExplorerScroll(
-      navigationType === "POP"
-        ? (window.history.state?.hopstatsExplorerSavedKey ??
-            location.state?.explorerReturnKey)
-        : location.state?.explorerReturnKey,
+      navigationType === NavigationType.Pop
+        ? (readExplorerSavedKey() ??
+            asRecord(location.state)?.explorerReturnKey)
+        : asRecord(location.state)?.explorerReturnKey,
       location.search,
     );
     const frame = requestAnimationFrame(() => {
       restoredEntry.current = location.key;
       if (saved !== null) window.scrollTo(0, saved);
-      else if (navigationType === "PUSH") window.scrollTo(0, 0);
+      else if (navigationType === NavigationType.Push) window.scrollTo(0, 0);
     });
     return () => cancelAnimationFrame(frame);
   }, [
@@ -665,7 +669,7 @@ export default function ExplorerBeers() {
                                 className="content-link explorer-beer-link"
                                 to={beerDetailUrl(beer.id, location.search)}
                                 state={{
-                                  ...location.state,
+                                  ...asRecord(location.state),
                                   explorerEntryKey: explorerEntryKey(
                                     location.key,
                                   ),

@@ -1,3 +1,4 @@
+import { asRecord } from "../utils/unknown";
 export type LocationPath = {
   id: number;
   name: string;
@@ -42,7 +43,7 @@ export type InventoryItem = {
     "resolved" | "unresolved" | "ambiguous" | "partial";
   location_resolution_source: string | null;
   location_resolution_detail: string | null;
-  match_status: "external_id" | "exact" | "ambiguous" | "unmatched" | string;
+  match_status: string;
   matched_checkin_beer_id: number | null;
   source_metadata: Record<string, unknown> | null;
 };
@@ -99,7 +100,7 @@ export async function updateInventoryAllocations(
     },
   );
   if (!response.ok) {
-    const body = await response.json().catch(() => null);
+    const body = asRecord(await response.json().catch(() => null));
     throw new ApiError(
       response.status,
       typeof body?.detail === "string"

@@ -200,7 +200,7 @@ function UploadSection({
   description: string;
   state: UploadState;
   setState: (state: UploadState) => void;
-  onImported: (result: ImportSummary) => void;
+  onImported: (result: ImportSummary) => Promise<void>;
   confirmReplacement?: boolean;
   setConfirmReplacement?: (confirmed: boolean) => void;
   riskAcknowledged?: boolean;
@@ -230,7 +230,7 @@ function UploadSection({
         exportTimezone,
       );
       setState({ ...state, loading: false, result, error: null });
-      onImported(result);
+      await onImported(result);
     } catch (error) {
       const message =
         error instanceof ImportApiError
@@ -353,7 +353,7 @@ function UploadSection({
       )}
       <Button
         type="button"
-        onClick={submit}
+        onClick={() => void submit()}
         disabled={
           !state.file ||
           state.loading ||

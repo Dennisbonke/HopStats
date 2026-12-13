@@ -1,9 +1,9 @@
+import { fetchInputUrl } from "./testUtils";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -180,7 +180,7 @@ function makeFetchMock(
   } = {},
 ) {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = fetchInputUrl(input);
     if (url === "/api/v1/health") return { ok: true, status: 200 } as Response;
     if (url === "/api/v1/auth/me") {
       return {
@@ -315,10 +315,10 @@ test("shows lifetime statistics, featured milestones, insights, and chart data",
     await screen.findByText(/Monthly first-ever beer discoveries:/),
   ).toHaveTextContent("incomplete month");
   const analyticsRequest = fetchMock.mock.calls.find(([url]) =>
-    String(url).startsWith("/api/v1/analytics/checkins?"),
+    fetchInputUrl(url).startsWith("/api/v1/analytics/checkins?"),
   );
   const analyticsUrl = new URL(
-    String(analyticsRequest?.[0]),
+    fetchInputUrl(analyticsRequest?.[0]),
     "http://hopstats",
   );
   expect(analyticsUrl.searchParams.get("granularity")).toBe("month");
@@ -619,7 +619,7 @@ test("distinguishes dashboard style completion loading, unavailable catalogue, a
   });
   const view = renderDashboard(
     vi.fn((input: RequestInfo | URL) =>
-      String(input) === "/api/v1/dashboard" ? pending : load(input),
+      fetchInputUrl(input) === "/api/v1/dashboard" ? pending : load(input),
     ),
   );
   expect(await screen.findByText("Loading style completion…")).toBeVisible();

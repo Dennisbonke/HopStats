@@ -24,7 +24,10 @@ test("API mocks cover secondary pages, explicit contexts and navigation cancella
   const path =
     "/api/v1/explore/filter-options/breweries?search=Context&offset=0&limit=25";
   expect(
-    await secondary.evaluate(async (path) => (await fetch(path)).json(), path),
+    await secondary.evaluate(
+      async (path): Promise<unknown> => (await fetch(path)).json(),
+      path,
+    ),
   ).toEqual({
     items: [{ id: 9, name: "Context brewery" }],
     has_more: false,
@@ -34,7 +37,10 @@ test("API mocks cover secondary pages, explicit contexts and navigation cancella
     (route) => route.fulfill({ json: { items: [], has_more: false } }),
   );
   expect(
-    await secondary.evaluate(async (path) => (await fetch(path)).json(), path),
+    await secondary.evaluate(
+      async (path): Promise<unknown> => (await fetch(path)).json(),
+      path,
+    ),
   ).toEqual({ items: [], has_more: false });
   await secondary.route("**/api/v1/diagnostic/cancellation", (route) =>
     route.abort("aborted"),
@@ -60,7 +66,10 @@ test("API mocks cover secondary pages, explicit contexts and navigation cancella
   // Explicit routes must still dispatch after unload, with the same precedence.
   await secondary.goto("/explore/beers");
   expect(
-    await secondary.evaluate(async (path) => (await fetch(path)).json(), path),
+    await secondary.evaluate(
+      async (path): Promise<unknown> => (await fetch(path)).json(),
+      path,
+    ),
   ).toEqual({ items: [], has_more: false });
 });
 

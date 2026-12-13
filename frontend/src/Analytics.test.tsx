@@ -1,3 +1,5 @@
+import { fetchInputUrl } from "./testUtils";
+import { asArray, asRecord } from "./utils/unknown";
 import {
   act,
   cleanup,
@@ -177,7 +179,7 @@ test("loads one shared aggregate, renders summary, and preserves URL filters", a
     "period=custom",
   );
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-  expect(String(vi.mocked(globalThis.fetch).mock.calls[0][0])).toContain(
+  expect(fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0])).toContain(
     "granularity=day",
   );
 });
@@ -201,7 +203,7 @@ test("layout diagnostics are opt-in and available with debugLayout=1", async () 
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Copy \/ export JSON" }),
+    screen.getByRole("button", { name: "Copy / export JSON" }),
   ).toBeInTheDocument();
 });
 
@@ -234,7 +236,9 @@ test("layout diagnostics react to query changes and survive filter canonicalizat
 });
 
 test("capture controls pause and resume recording; JSON export includes incidents", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
+  const writeText = vi
+    .fn<Clipboard["writeText"]>()
+    .mockResolvedValue(undefined);
   originalClipboardDescriptor = Object.getOwnPropertyDescriptor(
     navigator,
     "clipboard",
@@ -260,13 +264,13 @@ test("capture controls pause and resume recording; JSON export includes incident
 
   fireEvent.click(screen.getByRole("button", { name: "Copy / export JSON" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
-  const exported = JSON.parse(writeText.mock.calls[0][0] as string);
-  expect(exported.incidents).toHaveLength(1);
-  expect(
-    exported.incidents[0].samples.some(
-      (entry: { anomaly?: boolean }) => entry.anomaly,
-    ),
-  ).toBe(true);
+  const exported = asRecord(JSON.parse(writeText.mock.calls[0][0]));
+  const incidents = asArray(exported?.incidents);
+  expect(incidents).toHaveLength(1);
+  const samples = asArray(asRecord(incidents?.[0])?.samples);
+  expect(samples?.some((entry) => Boolean(asRecord(entry)?.anomaly))).toBe(
+    true,
+  );
 });
 
 test("supports cumulative/activity controls and period changes", async () => {
@@ -298,7 +302,7 @@ test("drills from both charts through shared annual, monthly, and daily views", 
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       const granularity = url.searchParams.get("granularity");
       const result =
         granularity === "year"
@@ -350,7 +354,9 @@ test("drills from both charts through shared annual, monthly, and daily views", 
   expect(screen.getByText("Daily detail · deepest level")).toBeInTheDocument();
   const requests = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"));
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    );
   expect(requests).toHaveLength(3);
   expect(requests[1].searchParams.get("granularity")).toBe("month");
   expect(requests[1].searchParams.get("start")).toBe("2025-01-01");
@@ -383,7 +389,7 @@ test("keeps partial reporting boundaries through drilldown and restores URL hist
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       const result =
         url.searchParams.get("granularity") === "month" ? monthly : sample;
       return { ok: true, json: async () => result };
@@ -412,7 +418,7 @@ test("keeps partial reporting boundaries through drilldown and restores URL hist
     "start=2025-03-15",
   );
   const dailyUrl = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[0]),
     "http://localhost",
   );
   expect(dailyUrl.searchParams.get("start")).toBe("2025-03-15");
@@ -442,7 +448,7 @@ test("pages full-year Daily windows without changing the reporting range", async
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       const total = url.searchParams.get("start") === "2025-01-01" ? 3 : 7;
       return {
         ok: true,
@@ -463,7 +469,7 @@ test("pages full-year Daily windows without changing the reporting range", async
     await screen.findByLabelText("Visible bucket window"),
   ).toHaveTextContent("page 1 of 9");
   const first = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[0][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0]),
     "http://localhost",
   );
   expect(first.searchParams.get("start")).toBe("2025-01-01");
@@ -480,7 +486,7 @@ test("pages full-year Daily windows without changing the reporting range", async
   expect(screen.getByLabelText("Current query")).toHaveTextContent("window=1");
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
   const next = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[1][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[1][0]),
     "http://localhost",
   );
   expect(next.searchParams.get("granularity")).toBe("day");
@@ -495,7 +501,7 @@ test("bounds multi-year Weekly selections to navigable windows", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       return {
         ok: true,
         json: async () => ({
@@ -514,7 +520,7 @@ test("bounds multi-year Weekly selections to navigable windows", async () => {
     await screen.findByLabelText("Visible bucket window"),
   ).toHaveTextContent("page 1 of 4");
   const first = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[0][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0]),
     "http://localhost",
   );
   expect(first.searchParams.get("granularity")).toBe("week");
@@ -523,7 +529,7 @@ test("bounds multi-year Weekly selections to navigable windows", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Next 45 weeks" }));
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
   const next = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[1][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[1][0]),
     "http://localhost",
   );
   expect(next.searchParams.get("granularity")).toBe("week");
@@ -559,7 +565,7 @@ async function verifyAllTimeManualPaging(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       const requestStart = url.searchParams.get("start");
       const requestEnd = url.searchParams.get("end");
       const bootstrap = !requestStart && !requestEnd;
@@ -591,14 +597,14 @@ async function verifyAllTimeManualPaging(
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
 
   const bootstrap = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[0][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0]),
     "http://localhost",
   );
   expect(bootstrap.searchParams.get("granularity")).toBe("auto");
   expect(bootstrap.searchParams.has("start")).toBe(false);
   expect(bootstrap.searchParams.has("end")).toBe(false);
   const firstPage = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[1][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[1][0]),
     "http://localhost",
   );
   expect(firstPage.searchParams.get("granularity")).toBe(granularity);
@@ -623,7 +629,7 @@ async function verifyAllTimeManualPaging(
   );
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
   const nextPage = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[2][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[2][0]),
     "http://localhost",
   );
   expect(nextPage.searchParams.get("granularity")).toBe(granularity);
@@ -831,7 +837,7 @@ test("tabs preserve shared filters and metric, use keyboard navigation, and rest
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => trendsSample }
         : { ok: true, json: async () => sample },
     ),
@@ -878,7 +884,9 @@ test("tabs preserve shared filters and metric, use keyboard navigation, and rest
   ).toBeInTheDocument();
   const trendRequest = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"))
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    )
     .find(
       (url) =>
         url.pathname.endsWith("drinking-trends") &&
@@ -961,7 +969,9 @@ test.each(["overview", "trends"])(
       vi.fn(async (input: RequestInfo | URL) => ({
         ok: true,
         json: async () =>
-          String(input).includes("drinking-trends") ? trendsSample : sample,
+          fetchInputUrl(input).includes("drinking-trends")
+            ? trendsSample
+            : sample,
       })),
     );
     renderAnalytics(
@@ -1002,7 +1012,7 @@ test("trends fetch is scoped to its active view and custom date changes preserve
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => trendsSample }
         : { ok: true, json: async () => sample },
     ),
@@ -1060,7 +1070,7 @@ test("distribution tables expose ordered buckets, exact normalization, URL state
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => trends }
         : { ok: true, json: async () => sample },
     ),
@@ -1208,7 +1218,7 @@ test("invalid distribution URL state canonicalizes while preserving analytics fi
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => trendsSample }
         : { ok: true, json: async () => sample },
     ),
@@ -1265,7 +1275,7 @@ test("distribution data is keyed to its active reporting range and stale request
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       if (
         url.pathname.endsWith("drinking-trends") &&
         url.searchParams.get("daily") === "false"
@@ -1386,7 +1396,7 @@ test("single-day averages mark weekdays without occurrences as unavailable", asy
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => oneDay }
         : { ok: true, json: async () => sample },
     ),
@@ -1409,7 +1419,7 @@ test("calendar year and metric URL state drive one-year requests without refetch
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => trendsSample }
         : { ok: true, json: async () => sample },
     ),
@@ -1437,7 +1447,7 @@ test("calendar year and metric URL state drive one-year requests without refetch
     "debugLayout=1",
   );
   const initialRequest = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[0][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0]),
     "http://localhost",
   );
   expect(initialRequest.pathname).toBe("/api/v1/analytics/drinking-trends");
@@ -1462,7 +1472,9 @@ test("calendar year and metric URL state drive one-year requests without refetch
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
   const nextRequest = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"))
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    )
     .find(
       (url) =>
         url.pathname.endsWith("drinking-trends") &&
@@ -1519,7 +1531,7 @@ test("invalid ineligible calendar year safely falls back and is canonicalized", 
     ),
   );
   const request = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls[0][0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls[0][0]),
     "http://localhost",
   );
   expect(request.searchParams.get("start")).toBe("2025-01-01");
@@ -1530,7 +1542,7 @@ test("explicit calendar years survive overlapping period edits and fall back onl
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes("drinking-trends")
+      fetchInputUrl(input).includes("drinking-trends")
         ? { ok: true, json: async () => trendsSample }
         : { ok: true, json: async () => sample },
     ),
@@ -1592,7 +1604,9 @@ test("explicit calendar years survive overlapping period edits and fall back onl
   });
   const requests = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"))
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    )
     .filter((url) => url.pathname.endsWith("drinking-trends"));
   expect(requests.at(-1)?.searchParams.get("start")).toBe("2025-01-01");
   expect(requests.at(-1)?.searchParams.get("end")).toBe("2025-02-01");
@@ -1625,12 +1639,16 @@ test("Back and Forward restore reporting periods and explicit calendar years tog
       <Analytics />
     </MemoryRouter>,
   );
-  expect(
-    await screen.findByRole("grid", { name: /daily activity/ }),
-  ).toBeInTheDocument();
-  expect(screen.getByLabelText("Reporting period")).toHaveValue("last_year");
-  expect(screen.getByLabelText("Calendar year")).toHaveValue("2025");
-  expect(screen.getByLabelText("Current query")).not.toHaveTextContent("year=");
+  await waitFor(() => {
+    expect(
+      screen.getByRole("grid", { name: /daily activity/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Reporting period")).toHaveValue("last_year");
+    expect(screen.getByLabelText("Calendar year")).toHaveValue("2025");
+    expect(screen.getByLabelText("Current query")).not.toHaveTextContent(
+      "year=",
+    );
+  });
 
   fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
   await waitFor(() => {
@@ -1652,14 +1670,12 @@ test("Back and Forward restore reporting periods and explicit calendar years tog
 });
 
 test("all time uses M7 bounds but requests only the selected calendar-year intersection", async () => {
-  let trendRequests = 0;
   let historyBoundsRequests = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(String(input), "http://localhost");
+      const url = new URL(fetchInputUrl(input), "http://localhost");
       if (url.pathname.endsWith("drinking-trends")) {
-        trendRequests++;
         return { ok: true, json: async () => trendsSample };
       }
       historyBoundsRequests++;
@@ -1690,7 +1706,9 @@ test("all time uses M7 bounds but requests only the selected calendar-year inter
   ).toBeInTheDocument();
   const requests = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"));
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    );
   expect(requests).toHaveLength(3);
   expect(requests[0].pathname).toBe("/api/v1/analytics/checkins");
   expect(requests[0].searchParams.has("start")).toBe(false);
@@ -1716,7 +1734,9 @@ test("all time uses M7 bounds but requests only the selected calendar-year inter
   expect(screen.getByLabelText("Calendar year")).toHaveValue("2025");
   const yearRequest = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"))
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    )
     .find(
       (url) =>
         url.pathname.endsWith("drinking-trends") &&
@@ -1745,7 +1765,9 @@ test("all time uses M7 bounds but requests only the selected calendar-year inter
   );
   const refreshedRequest = vi
     .mocked(globalThis.fetch)
-    .mock.calls.map(([input]) => new URL(String(input), "http://localhost"))
+    .mock.calls.map(
+      ([input]) => new URL(fetchInputUrl(input), "http://localhost"),
+    )
     .find(
       (url) =>
         url.pathname.endsWith("drinking-trends") &&
@@ -1767,7 +1789,7 @@ test("explicit All-time year survives asynchronous M7 bounds resolution", async 
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
-      if (String(input).includes("drinking-trends")) {
+      if (fetchInputUrl(input).includes("drinking-trends")) {
         return Promise.resolve({ ok: true, json: async () => trendsSample });
       }
       return new Promise((resolve) => {
@@ -1806,7 +1828,7 @@ test("explicit All-time year survives asynchronous M7 bounds resolution", async 
   expect(screen.getByLabelText("Calendar year")).toHaveValue("2024");
   expect(screen.getByLabelText("Current query")).toHaveTextContent("year=2024");
   const trendRequest = new URL(
-    String(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[0]),
+    fetchInputUrl(vi.mocked(globalThis.fetch).mock.calls.at(-1)?.[0]),
     "http://localhost",
   );
   expect(trendRequest.pathname).toBe("/api/v1/analytics/drinking-trends");
@@ -1843,7 +1865,7 @@ test("trends handles empty aggregates and ignores stale period responses", async
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      if (!String(input).includes("drinking-trends")) {
+      if (!fetchInputUrl(input).includes("drinking-trends")) {
         return Promise.resolve({ ok: true, json: async () => sample });
       }
       return new Promise((resolve) =>

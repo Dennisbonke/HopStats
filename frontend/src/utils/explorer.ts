@@ -1,3 +1,5 @@
+import { asArray, asRecord } from "./unknown";
+
 export function safeImageUrl(value: string | null): string | null {
   if (!value) return null;
   try {
@@ -92,17 +94,18 @@ export function detailLink(
   location: {
     pathname: string;
     search: string;
-    state: Record<string, unknown> | null;
+    state: unknown;
   },
 ) {
   const query = new URLSearchParams(location.search);
+  const state = asRecord(location.state);
   const catalogue =
     location.pathname === CHECKIN_EXPLORER_PATH
       ? (safeCatalogueReturn(location.pathname + location.search) ??
         CHECKIN_EXPLORER_PATH)
       : catalogueDestination(
           query,
-          location.state,
+          state,
           location.pathname === STYLE_COMPLETION_PATH
             ? location.pathname + location.search
             : `/explore/${location.pathname.split("/")[2]}`,
@@ -110,16 +113,14 @@ export function detailLink(
   query.delete("returnTo");
   query.delete("catalogueReturn");
   const previous = location.pathname + (query.size ? `?${query}` : "");
-  const parents = Array.isArray(location.state?.explorerParents)
-    ? (location.state.explorerParents as string[])
-    : [];
+  const parents = asArray(state?.explorerParents) ?? [];
   const destinations = new URLSearchParams({ returnTo: previous });
   if (location.pathname !== CHECKIN_EXPLORER_PATH || previous !== catalogue)
     destinations.set("catalogueReturn", catalogue);
   return {
     to: `/explore/${entity}/${id}?${destinations}`,
     state: {
-      ...location.state,
+      ...state,
       explorerCatalogueReturn: catalogue,
       explorerParents: [...parents, location.pathname + location.search].slice(
         -16,
@@ -129,13 +130,17 @@ export function detailLink(
 }
 export function detailReturn(
   params: URLSearchParams,
-  state: Record<string, unknown> | null,
+  locationState: unknown,
   fallback: string,
 ) {
-  const parents = Array.isArray(state?.explorerParents)
-    ? (state.explorerParents as string[])
-    : [];
-  if (parents.length) return safeExplorerReturn(parents.at(-1)!, fallback);
+  const state = asRecord(locationState);
+  const parents = asArray(state?.explorerParents) ?? [];
+  const parent = parents.at(-1);
+  if (parents.length)
+    return safeExplorerReturn(
+      typeof parent === "string" ? parent : null,
+      fallback,
+    );
   const catalogue = catalogueDestination(params, state, fallback);
   const immediate = safeExplorerReturn(params.get("returnTo"), "");
   if (isExplorerDetail(immediate)) {
@@ -147,14 +152,13 @@ export function detailReturn(
       safeCatalogueReturn(params.get("catalogueReturn"))
     )
       url.searchParams.set("catalogueReturn", catalogue);
-    return url.pathname + (url.searchParams.size ? "?" + url.searchParams : "");
+    return url.pathname + (url.searchParams.size ? `?${url.searchParams}` : "");
   }
   return safeCatalogueReturn(immediate) ?? catalogue;
 }
-export function detailBackState(state: Record<string, unknown> | null) {
-  const parents = Array.isArray(state?.explorerParents)
-    ? (state.explorerParents as string[])
-    : [];
+export function detailBackState(locationState: unknown) {
+  const state = asRecord(locationState);
+  const parents = asArray(state?.explorerParents) ?? [];
   return {
     ...state,
     explorerParents: parents.slice(0, -1),
@@ -168,10 +172,13 @@ export function beerDetailUrl(id: number, search: string): string {
 // identifies the actual saved entry across reloads without sharing that default.
 const documentScrollKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 export function explorerEntryKey(routerKey: string): string {
-  const marked = window.history.state?.hopstatsExplorerSavedKey;
+  const marked = readExplorerSavedKey();
   return typeof marked === "string" && marked.length <= 128
     ? marked
     : `${documentScrollKey}:${routerKey}`;
+}
+export function readExplorerSavedKey() {
+  return asRecord(window.history.state)?.hopstatsExplorerSavedKey;
 }
 export function saveExplorerScroll(
   entryKey: string,
@@ -184,7 +191,7 @@ export function saveExplorerScroll(
       JSON.stringify({ url: `${catalogue}${search}`, y: window.scrollY }),
     );
     window.history.replaceState(
-      { ...window.history.state, hopstatsExplorerSavedKey: entryKey },
+      { ...asRecord(window.history.state), hopstatsExplorerSavedKey: entryKey },
       "",
     );
   } catch {
@@ -198,10 +205,13 @@ export function readExplorerScroll(
 ): number | null {
   if (typeof entryKey !== "string" || entryKey.length > 128) return null;
   try {
-    const saved = JSON.parse(
-      sessionStorage.getItem(`explorer-entry:${entryKey}`) ?? "null",
+    const saved = asRecord(
+      JSON.parse(
+        sessionStorage.getItem(`explorer-entry:${entryKey}`) ?? "null",
+      ),
     );
     return saved?.url === `${catalogue}${search}` &&
+      typeof saved.y === "number" &&
       Number.isFinite(saved.y) &&
       saved.y >= 0
       ? saved.y

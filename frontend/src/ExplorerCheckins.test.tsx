@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  type Location,
   Link,
   MemoryRouter,
   Route,
@@ -24,6 +25,7 @@ import {
 } from "../responsive-tests/checkin-explorer-fixtures";
 import ExplorerCheckins from "./pages/ExplorerCheckins";
 import ExplorerLayout from "./pages/ExplorerLayout";
+import { fetchCheckinResults } from "./api/checkinExplorer";
 import {
   readCheckinUrl,
   drilldownLink,
@@ -52,8 +54,25 @@ const selection: DrilldownSelection = {
   returnTo: "/analytics?period=custom&start=2025-12-01&zoom=month%3A2025-12",
 };
 
+test("uses a readable filter error when validation details are malformed", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { detail: [{ loc: {}, msg: "Value error, Dates are reversed." }] },
+          { status: 422 },
+        ),
+      ),
+  );
+  await expect(
+    fetchCheckinResults("", new AbortController().signal),
+  ).rejects.toMatchObject({ status: 422, message: "Dates are reversed." });
+});
+
 function RoutesState() {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const navigate = useNavigate();
   return (
     <>
@@ -64,7 +83,7 @@ function RoutesState() {
   );
 }
 function BeerDetail() {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const to = detailReturn(
     new URLSearchParams(location.search),
     location.state,
@@ -139,7 +158,7 @@ function stubResults(
   return requests;
 }
 const currentUrl = () =>
-  new URL(screen.getByLabelText("URL").textContent!, "http://localhost");
+  new URL(screen.getByLabelText("URL").textContent, "http://localhost");
 const choose = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const open = (label: string) =>
@@ -478,7 +497,7 @@ test("tracks population edits and restores the original context through history,
     scope: { ...selection.scope, beer_id: "1" },
     view: "checkins",
   });
-  let view = show(path);
+  const view = show(path);
   expect(
     await screen.findByText(/Original cumulative selection · December repeats/),
   ).toBeVisible();
@@ -519,7 +538,7 @@ test("tracks population edits and restores the original context through history,
   expect(screen.queryByText(modified)).not.toBeInTheDocument();
 
   view.unmount();
-  view = show(modifiedUrl);
+  show(modifiedUrl);
   const list = await screen.findByRole("list", { name: "Matching beers" });
   expect(screen.getByText(modified)).toBeVisible();
   await waitFor(() => expect(chip("Beer")).toHaveTextContent(checkinBeer.name));

@@ -68,7 +68,7 @@ async function parseMutation<T>(response: Response): Promise<T> {
   if (!response.ok) {
     throw new Error(body.detail ?? `Request failed (${response.status})`);
   }
-  return body as T;
+  return body;
 }
 
 export async function createLocation(payload: {

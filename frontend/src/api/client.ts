@@ -8,6 +8,12 @@ export class ApiError extends Error {
   }
 }
 
+// Successful response bodies use the backend endpoint's declared contract.
+// Response.json() does not validate the shape at runtime.
+export function readApiJson<T>(response: Response): Promise<T> {
+  return response.json();
+}
+
 const csrfCookie = "hopstats_csrf";
 const csrfHeader = "X-CSRF-Token";
 

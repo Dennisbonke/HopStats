@@ -22,6 +22,7 @@ import {
   breweryDetail,
 } from "../responsive-tests/style-fixtures";
 import { detailLink, detailReturn, detailBackState } from "./utils/explorer";
+import { asRecord } from "./utils/unknown";
 vi.mock("./components/BreweryRatingChart", () => ({
   default: () => <p>Distribution</p>,
 }));
@@ -142,9 +143,12 @@ test.each([
       "href",
       url,
     );
-    const originalKey = JSON.parse(
-      screen.getByLabelText("navigation state").textContent!,
-    ).state.explorerEntryKey;
+    const navigationSnapshot = () =>
+      asRecord(
+        JSON.parse(screen.getByLabelText("navigation state").textContent),
+      );
+    const navigationState = () => asRecord(navigationSnapshot()?.state);
+    const originalKey = navigationState()?.explorerEntryKey;
     expect(originalKey).toEqual(expect.any(String));
     const crossName =
       destination === "beers"
@@ -166,10 +170,7 @@ test.each([
             ? styledBeer.name
             : brewery.name,
     });
-    expect(
-      JSON.parse(screen.getByLabelText("navigation state").textContent!).state
-        .explorerEntryKey,
-    ).toBe(originalKey);
+    expect(navigationState()?.explorerEntryKey).toBe(originalKey);
     const navigation = screen.getByRole("navigation", {
       name: "Detail navigation",
     });
@@ -190,15 +191,9 @@ test.each([
     expect(back).toHaveAttribute("href", url);
     fireEvent.click(back);
     await waitFor(() =>
-      expect(
-        JSON.parse(screen.getByLabelText("navigation state").textContent!)
-          .pathname,
-      ).toBe(`/explore/${origin}`),
+      expect(navigationSnapshot()?.pathname).toBe(`/explore/${origin}`),
     );
-    expect(
-      JSON.parse(screen.getByLabelText("navigation state").textContent!).state
-        .explorerReturnKey,
-    ).toBe(originalKey);
+    expect(navigationState()?.explorerReturnKey).toBe(originalKey);
   },
 );
 test("detail trail stays flat and bounded and rejects external return destinations", () => {

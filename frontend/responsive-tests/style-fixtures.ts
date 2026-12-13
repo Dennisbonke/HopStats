@@ -17,6 +17,7 @@ export const test = base.extend<{
   expectedApiFailure: (request: Request, reason: string) => boolean;
 }>({
   expectedApiFailure: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright requires fixture destructuring even without dependencies.
     async ({}, use) => {
       await use(() => false);
     },

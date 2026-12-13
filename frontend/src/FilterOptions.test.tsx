@@ -24,6 +24,10 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+type FetchPage = (
+  params: URLSearchParams,
+) => Promise<{ items: string[]; has_more: boolean }>;
+
 const key = (item: string) => item;
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
@@ -113,7 +117,7 @@ test("eager country and style pages support local search and retain selected lab
 test("incremental pages prevent concurrent requests, deduplicate and retain results on retry", async () => {
   const page = deferred<{ items: string[]; has_more: boolean }>();
   const fetch = vi
-    .fn()
+    .fn<FetchPage>()
     .mockResolvedValueOnce({ items: ["first"], has_more: true })
     .mockReturnValueOnce(page.promise)
     .mockResolvedValueOnce({ items: ["first", "last"], has_more: false });
@@ -139,7 +143,7 @@ test("incremental pages prevent concurrent requests, deduplicate and retain resu
 test("search resets pagination and ignores a pending obsolete response", async () => {
   const old = deferred<{ items: string[]; has_more: boolean }>();
   const fetch = vi
-    .fn()
+    .fn<FetchPage>()
     .mockReturnValueOnce(old.promise)
     .mockResolvedValue({ items: ["new"], has_more: false });
   const { result, rerender } = renderHook(
@@ -156,7 +160,7 @@ test("search resets pagination and ignores a pending obsolete response", async (
 
 test("short initial brewery pages automatically fill the scroll container", async () => {
   const fetch = vi
-    .fn()
+    .fn<FetchPage>()
     .mockResolvedValueOnce({ items: ["first"], has_more: true })
     .mockResolvedValueOnce({ items: ["last"], has_more: false });
   function List() {
@@ -232,7 +236,9 @@ test("obsolete observer callback cannot bypass the next search debounce", async 
       disconnect() {}
     },
   );
-  const fetch = vi.fn().mockResolvedValue({ items: ["first"], has_more: true });
+  const fetch = vi
+    .fn<FetchPage>()
+    .mockResolvedValue({ items: ["first"], has_more: true });
   function List({ search }: { search: string }) {
     const options = useFilterOptions(fetch, key, search, false);
     return (

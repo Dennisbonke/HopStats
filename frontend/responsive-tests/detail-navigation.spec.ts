@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { brewery, style, styledBeer, stubStyles, test } from "./style-fixtures";
 
 // This fixture contract needs neither a browser nor a development server.
-test("API failure expectation defaults to reporting every failure", async ({
+test("API failure expectation defaults to reporting every failure", ({
   expectedApiFailure,
 }) => {
   const request = {
@@ -125,7 +125,19 @@ for (const viewport of [
           .locator(".explorer-beer-link:visible, .explorer-beer-card:visible")
           .first(),
       ).toBeVisible();
-      expect(await page.evaluate(() => window.history.state.usr)).toBeNull();
+      expect(
+        await page.evaluate(() => {
+          const state: unknown = window.history.state;
+          if (
+            typeof state !== "object" ||
+            state === null ||
+            !("usr" in state)
+          ) {
+            throw new Error("Missing router history state");
+          }
+          return state.usr;
+        }),
+      ).toBeNull();
     }
     expect(apiErrors).toEqual([]);
   });

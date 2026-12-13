@@ -1,5 +1,8 @@
+import { asRecord } from "../utils/unknown";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  type Location,
+  NavigationType,
   Link,
   useLocation,
   useNavigationType,
@@ -27,6 +30,7 @@ import {
   updateCheckinScope,
 } from "../utils/checkinDrilldown";
 import {
+  readExplorerSavedKey,
   CHECKIN_EXPLORER_PATH,
   checkinDate,
   detailLink,
@@ -43,11 +47,11 @@ import {
 import "./CheckinExplorer.css";
 
 function BeerIdentity({ beer }: { beer: CheckinBeer }) {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const entry = explorerEntryKey(location.key);
   const link = detailLink("beers", beer.id, {
     ...location,
-    state: { ...location.state, explorerEntryKey: entry },
+    state: { ...asRecord(location.state), explorerEntryKey: entry },
   });
   return (
     <div className="checkin-beer-identity">
@@ -211,7 +215,7 @@ const availabilityLabels = {
 };
 
 export default function ExplorerCheckins() {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const navigationType = useNavigationType();
   const [params, setParams] = useSearchParams();
   const {
@@ -270,17 +274,17 @@ export default function ExplorerCheckins() {
   useEffect(() => {
     if (!data || restored.current === location.key) return;
     const saved = readExplorerScroll(
-      navigationType === "POP"
-        ? (window.history.state?.hopstatsExplorerSavedKey ??
-            location.state?.explorerReturnKey)
-        : location.state?.explorerReturnKey,
+      navigationType === NavigationType.Pop
+        ? (readExplorerSavedKey() ??
+            asRecord(location.state)?.explorerReturnKey)
+        : asRecord(location.state)?.explorerReturnKey,
       location.search,
       CHECKIN_EXPLORER_PATH,
     );
     const enteredFromAnalytics =
       restored.current === null &&
-      navigationType === "PUSH" &&
-      typeof location.state?.analyticsReturnKey === "string";
+      navigationType === NavigationType.Push &&
+      typeof asRecord(location.state)?.analyticsReturnKey === "string";
     restored.current = location.key;
     if (saved === null && enteredFromAnalytics) window.scrollTo(0, 0);
     if (saved !== null) window.scrollTo(0, saved);
@@ -335,7 +339,9 @@ export default function ExplorerCheckins() {
           <Link
             className="return-link"
             to={drilldown.returnTo}
-            state={{ analyticsReturnKey: location.state?.analyticsReturnKey }}
+            state={{
+              analyticsReturnKey: asRecord(location.state)?.analyticsReturnKey,
+            }}
           >
             ← Back to {returnLabels[drilldown.source]}
           </Link>

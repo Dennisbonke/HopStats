@@ -1,3 +1,4 @@
+import { fetchInputUrl, parseRequestBody } from "./testUtils";
 import {
   act,
   cleanup,
@@ -125,9 +126,11 @@ test("loads inventory, applies search, and opens record details", async () => {
   await user.type(screen.getByPlaceholderText("Search inventory…"), "Example");
   await user.click(screen.getByRole("button", { name: "Search" }));
   expect(
-    (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.some(([url]) =>
-      String(url).includes("search=Example"),
-    ),
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.some(([url]) =>
+        fetchInputUrl(url).includes("search=Example"),
+      ),
   ).toBe(true);
   await user.click(screen.getByRole("button", { name: "Details" }));
   expect(
@@ -175,11 +178,13 @@ test("offers inventory sorts and optional style grouping without clearing search
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   expect(screen.queryByLabelText("Sort order")).not.toBeInTheDocument();
   expect(
-    (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.some(
-      ([url]) =>
-        String(url).includes("group_by=style") &&
-        String(url).includes("search=Example"),
-    ),
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.some(
+        ([url]) =>
+          fetchInputUrl(url).includes("group_by=style") &&
+          fetchInputUrl(url).includes("search=Example"),
+      ),
   ).toBe(true);
   await user.selectOptions(
     screen.getByLabelText("Sort within styles"),
@@ -189,11 +194,13 @@ test("offers inventory sorts and optional style grouping without clearing search
   expect(screen.queryByLabelText("Sort within styles")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Sort order")).toBeInTheDocument();
   expect(
-    (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.some(
-      ([url]) =>
-        String(url).includes("sort=beer_name_asc") &&
-        String(url).includes("search=Example"),
-    ),
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.some(
+        ([url]) =>
+          fetchInputUrl(url).includes("sort=beer_name_asc") &&
+          fetchInputUrl(url).includes("search=Example"),
+      ),
   ).toBe(true);
 });
 
@@ -333,7 +340,6 @@ test("ignores out-of-order inventory responses and stale errors", async () => {
     resolve: (response: unknown) => void;
     reject: (error: Error) => void;
   }> = [];
-  const oldItem = { ...item, beer_name: "Old result" };
   const newItem = { ...item, beer_name: "New result" };
   vi.stubGlobal(
     "fetch",
@@ -424,7 +430,7 @@ test("shows scoped units and saves partial allocations with the current revision
   const original = mockFetch.getMockImplementation()!;
   mockFetch.mockImplementation((url, init) => {
     if (url === "/api/v1/inventory/1/allocations" && init?.method === "PUT") {
-      expect(JSON.parse(String(init.body))).toEqual({
+      expect(parseRequestBody(init.body)).toEqual({
         revision: "initial-revision",
         allocations: [{ location_id: shelf.id, quantity: 1 }],
       });
@@ -434,14 +440,14 @@ test("shows scoped units and saves partial allocations with the current revision
       url === "/api/v1/inventory/1/allocations/reset" &&
       init?.method === "POST"
     ) {
-      expect(JSON.parse(String(init.body))).toEqual({
+      expect(parseRequestBody(init.body)).toEqual({
         revision: "saved-revision",
       });
       return Promise.resolve(new Response(JSON.stringify(full)));
     }
     if (url === "/api/v1/inventory/1")
       return Promise.resolve(new Response(JSON.stringify(full)));
-    if (String(url).startsWith("/api/v1/inventory?"))
+    if (fetchInputUrl(url).startsWith("/api/v1/inventory?"))
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -528,7 +534,7 @@ function locationResponse(...nodes: LocationNode[]) {
 test("refreshes location options on opening and ignores an older location response", async () => {
   const started = deferredResponse();
   const getLocations = vi
-    .fn()
+    .fn<() => Promise<Response>>()
     .mockReturnValueOnce(started.promise)
     .mockResolvedValue(locationResponse(locationNode(cellar)));
   const mockFetch = vi.mocked(fetch);
@@ -561,7 +567,7 @@ test("refreshes location options on opening and ignores an older location respon
 
 test("retries a failed location refresh without replacing draft quantities", async () => {
   const getLocations = vi
-    .fn()
+    .fn<() => Promise<Response>>()
     .mockResolvedValueOnce(locationResponse(locations.locations[0]))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValue(locationResponse(locationNode(cellar)));
@@ -633,7 +639,7 @@ test("recovers a stale revision with current locations and uses the refreshed re
       ]),
     );
   const getLocations = vi
-    .fn()
+    .fn<() => Promise<Response>>()
     .mockResolvedValueOnce(oldLocations())
     .mockResolvedValueOnce(oldLocations())
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -647,11 +653,11 @@ test("recovers a stale revision with current locations and uses the refreshed re
       ),
     );
   const getDetail = vi
-    .fn()
+    .fn<() => Promise<Response>>()
     .mockResolvedValueOnce(Response.json(full))
     .mockImplementation(() => Promise.resolve(Response.json(updated)));
   const save = vi
-    .fn()
+    .fn<(body: unknown) => Promise<Response>>()
     .mockResolvedValueOnce(
       Response.json(
         { detail: "This inventory entry changed." },
@@ -678,7 +684,7 @@ test("recovers a stale revision with current locations and uses the refreshed re
     if (url === "/api/v1/locations") return getLocations();
     if (url === "/api/v1/inventory/1") return getDetail();
     if (url === "/api/v1/inventory/1/allocations" && init?.method === "PUT") {
-      return save(JSON.parse(String(init.body)));
+      return save(parseRequestBody(init.body));
     }
     return original(url, init);
   });
@@ -749,7 +755,7 @@ test("keeps a reopened editor when an earlier recovery finishes late", async () 
   const earlier = { ...item, notes: "Earlier snapshot" };
   const reopened = { ...item, notes: "Current snapshot" };
   const getDetail = vi
-    .fn()
+    .fn<() => Promise<Response>>()
     .mockResolvedValueOnce(Response.json(item))
     .mockReturnValueOnce(recovery.promise)
     .mockResolvedValue(Response.json(reopened));
@@ -808,7 +814,7 @@ test("distinguishes identical location names and keeps unresolved units in mobil
   const mockFetch = vi.mocked(fetch);
   const original = mockFetch.getMockImplementation()!;
   mockFetch.mockImplementation((url, init) =>
-    String(url).startsWith("/api/v1/inventory?")
+    fetchInputUrl(url).startsWith("/api/v1/inventory?")
       ? Promise.resolve(
           Response.json({
             items,

@@ -2,6 +2,7 @@ import { isExplorerDetail } from "../utils/explorer";
 import { detailLink, detailReturn, detailBackState } from "../utils/explorer";
 import { useEffect } from "react";
 import {
+  type Location,
   Link,
   useLocation,
   useParams,
@@ -22,7 +23,7 @@ import { useBeerResource } from "./ExplorerBeerDetail";
 
 export default function ExplorerBreweryDetail() {
   const { breweryId = "" } = useParams();
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const [params] = useSearchParams();
   const valid =
     /^[1-9][0-9]*$/.test(breweryId) &&

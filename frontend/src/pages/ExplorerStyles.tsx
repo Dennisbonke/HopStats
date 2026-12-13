@@ -1,5 +1,8 @@
+import { asRecord } from "../utils/unknown";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
+  type Location,
+  NavigationType,
   Link,
   useLocation,
   useNavigationType,
@@ -13,6 +16,7 @@ import {
 import { Button, FormField } from "../components/ui";
 
 import {
+  readExplorerSavedKey,
   styleDetailUrl,
   saveExplorerScroll,
   readExplorerScroll,
@@ -74,7 +78,7 @@ function ratingLabel(beer: ExploreStyle): string {
 }
 
 function StyleCard({ beer }: { beer: ExploreStyle }) {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   return (
     <Link
       className="ui-card ui-card--standard explorer-beer-card"
@@ -123,7 +127,7 @@ function StyleCard({ beer }: { beer: ExploreStyle }) {
 
 export default function ExplorerStyles() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const navigationType = useNavigationType();
   const restoredEntry = useRef<string | null>(null);
   const querySearch = (searchParams.get("search") ?? "").slice(0, 200);
@@ -220,17 +224,17 @@ export default function ExplorerStyles() {
     if (dataKey !== urlStateKey || !data) return;
     if (restoredEntry.current === location.key) return;
     const saved = readExplorerScroll(
-      navigationType === "POP"
-        ? (window.history.state?.hopstatsExplorerSavedKey ??
-            location.state?.explorerReturnKey)
-        : location.state?.explorerReturnKey,
+      navigationType === NavigationType.Pop
+        ? (readExplorerSavedKey() ??
+            asRecord(location.state)?.explorerReturnKey)
+        : asRecord(location.state)?.explorerReturnKey,
       location.search,
       "/explore/styles",
     );
     const frame = requestAnimationFrame(() => {
       restoredEntry.current = location.key;
       if (saved !== null) window.scrollTo(0, saved);
-      else if (navigationType === "PUSH") window.scrollTo(0, 0);
+      else if (navigationType === NavigationType.Push) window.scrollTo(0, 0);
     });
     return () => cancelAnimationFrame(frame);
   }, [

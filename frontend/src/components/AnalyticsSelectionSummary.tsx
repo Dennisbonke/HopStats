@@ -1,5 +1,12 @@
+import { asRecord } from "../utils/unknown";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigationType } from "react-router-dom";
+import {
+  type Location,
+  NavigationType,
+  Link,
+  useLocation,
+  useNavigationType,
+} from "react-router-dom";
 import { fetchCheckinSummary } from "../api/checkinExplorer";
 import {
   drilldownLink,
@@ -8,6 +15,7 @@ import {
   type CheckinScope,
 } from "../utils/checkinDrilldown";
 import {
+  readExplorerSavedKey,
   explorerEntryKey,
   readExplorerScroll,
   saveExplorerScroll,
@@ -63,13 +71,13 @@ export default function AnalyticsSelectionSummary({
   context?: ReactNode;
   children?: ReactNode;
 }) {
-  const location = useLocation();
+  const location: Location<unknown> = useLocation();
   const navigationType = useNavigationType();
   useEffect(() => {
     const saved = readExplorerScroll(
-      location.state?.analyticsReturnKey ??
-        (navigationType === "POP"
-          ? window.history.state?.hopstatsExplorerSavedKey
+      asRecord(location.state)?.analyticsReturnKey ??
+        (navigationType === NavigationType.Pop
+          ? readExplorerSavedKey()
           : undefined),
       location.search,
       location.pathname,

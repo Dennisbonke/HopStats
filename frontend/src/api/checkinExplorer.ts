@@ -1,5 +1,6 @@
-import { ApiError, apiFetch } from "./client";
+import { ApiError, apiFetch, readApiJson } from "./client";
 import type { BeerCheckin, ExploreBeer, ExploreEntity } from "./explore";
+import { asArray, asRecord } from "../utils/unknown";
 
 export type CheckinBeer = Pick<
   ExploreBeer,
@@ -38,9 +39,9 @@ export async function fetchCheckinResults(
   });
   if (!response.ok) {
     if (response.status === 422) {
-      const problem = await response.json().catch(() => null);
-      const detail = problem?.detail?.[0];
-      const field = detail?.loc?.at(-1);
+      const problem = asRecord(await response.json().catch(() => null));
+      const detail = asRecord(asArray(problem?.detail)?.[0]);
+      const field = asArray(detail?.loc)?.at(-1);
       const message =
         typeof detail?.msg === "string"
           ? detail.msg.replace(/^Value error, /, "")
@@ -48,13 +49,13 @@ export async function fetchCheckinResults(
       throw new ApiError(
         422,
         message
-          ? `${field && field !== "query" ? `${String(field).replaceAll("_", " ")}. ` : ""}${message}`
+          ? `${(typeof field === "string" || typeof field === "number") && field && field !== "query" ? `${String(field).replaceAll("_", " ")}. ` : ""}${message}`
           : "Check the selected filters and try again.",
       );
     }
     throw new ApiError(response.status);
   }
-  return response.json();
+  return readApiJson(response);
 }
 
 export async function fetchCheckinSummary(
@@ -65,7 +66,7 @@ export async function fetchCheckinSummary(
     signal,
   });
   if (!response.ok) throw new ApiError(response.status);
-  return response.json();
+  return readApiJson(response);
 }
 
 const entityPaths = {
@@ -87,8 +88,10 @@ export async function fetchCheckinOptions(
     signal,
   });
   if (!response.ok) throw new ApiError(response.status);
-  const data: { items: (string | ExploreEntity)[]; has_more: boolean } =
-    await response.json();
+  const data = await readApiJson<{
+    items: (string | ExploreEntity)[];
+    has_more: boolean;
+  }>(response);
   return {
     has_more: data.has_more,
     items: data.items.flatMap((item) =>

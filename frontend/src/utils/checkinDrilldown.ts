@@ -128,6 +128,7 @@ export function safeDrilldownReturn(
     destination.length > 2000 ||
     !destination.startsWith("/") ||
     destination.startsWith("//") ||
+    // eslint-disable-next-line no-control-regex -- Reject control characters before URL normalization.
     /[\\\u0000-\u0020\u007f]/u.test(destination)
   )
     return null;
@@ -448,7 +449,7 @@ export function readCheckinUrl(params: URLSearchParams) {
     error,
     page: page ?? 1,
     pageSize: pageSize ?? 25,
-    view: (view === "beers" ? "beers" : "checkins") as CheckinView,
+    view: view === "beers" ? ("beers" as const) : ("checkins" as const),
     sort: sort as CheckinSort,
     drilldown,
     populationModified: original === null ? null : population !== original,
