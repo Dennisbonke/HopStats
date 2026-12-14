@@ -1,4 +1,5 @@
-import { asRecord } from "../utils/unknown";
+import { DrilldownOrigin } from "../components/Drilldown";
+import { asArray, asRecord } from "../utils/unknown";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type Location,
@@ -202,13 +203,6 @@ function BasicSummary({ summary }: { summary: CheckinResults["summary"] }) {
   );
 }
 
-const returnLabels = {
-  analytics: "Analytics",
-  dashboard: "Dashboard",
-  beer: "beer detail",
-  brewery: "brewery detail",
-  style: "style detail",
-};
 const availabilityLabels = {
   no_venue: "No imported venue",
   unknown: "Venue with unknown country",
@@ -284,7 +278,8 @@ export default function ExplorerCheckins() {
     const enteredFromAnalytics =
       restored.current === null &&
       navigationType === NavigationType.Push &&
-      typeof asRecord(location.state)?.analyticsReturnKey === "string";
+      (typeof asRecord(location.state)?.analyticsReturnKey === "string" ||
+        (asArray(asRecord(location.state)?.drilldownOrigins)?.length ?? 0) > 0);
     restored.current = location.key;
     if (saved === null && enteredFromAnalytics) window.scrollTo(0, 0);
     if (saved !== null) window.scrollTo(0, saved);
@@ -334,34 +329,7 @@ export default function ExplorerCheckins() {
   return (
     <section className="checkin-explorer" aria-labelledby="checkin-title">
       <h3 id="checkin-title">Check-in Explorer</h3>
-      {drilldown && (
-        <div className="checkin-origin">
-          <Link
-            className="return-link"
-            to={drilldown.returnTo}
-            state={{
-              analyticsReturnKey: asRecord(location.state)?.analyticsReturnKey,
-            }}
-          >
-            ← Back to {returnLabels[drilldown.source]}
-          </Link>
-          <p>
-            Original{" "}
-            {drilldown.range === "cumulative"
-              ? "cumulative selection"
-              : "selection"}{" "}
-            · {drilldown.label}
-          </p>
-          {populationModified === true && (
-            <p role="status">
-              Current filters differ from the original selection.
-            </p>
-          )}
-          {populationModified === null && (
-            <p>Original filters are unavailable for comparison.</p>
-          )}
-        </div>
-      )}
+      <DrilldownOrigin drilldown={drilldown} modified={populationModified} />
       <CheckinExplorerFilters
         key={`${filterKey}:${formReset}`}
         scope={scope}

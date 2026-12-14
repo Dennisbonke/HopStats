@@ -629,6 +629,12 @@ test("opens an inventory-only profile and returns to the expanded completion vie
   expect(fetchBeerDetail).toHaveBeenCalledWith("1?inventory=true");
   expect(fetchBeerHistory).not.toHaveBeenCalled();
   expect(
+    screen.queryByRole("link", { name: "Explore total check-ins" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Explore rated check-ins" }),
+  ).not.toBeInTheDocument();
+  expect(
     screen.getByRole("link", { name: /Back to style completion/ }),
   ).toHaveAttribute("href", returnTo);
 });
@@ -647,4 +653,31 @@ test("applies and removes the diagnostic Beer Explorer filter while retaining se
     expect(filters?.get("diagnostic")).toBeNull();
     expect(filters?.get("search")).toBe("stout");
   });
+});
+
+test("links the beer check-in history and ratings using the stable beer ID", async () => {
+  show(
+    "/explore/beers/1?sort=oldest&page=2&returnTo=%2Fexplore%2Fbeers%3Fsearch%3Dstout",
+  );
+  const all = await screen.findByRole("link", {
+    name: "Explore total check-ins",
+  });
+  const url = new URL(all.getAttribute("href") ?? "", window.location.origin);
+  expect(url.pathname).toBe("/explore/checkins");
+  expect(url.searchParams.get("beer_id")).toBe("1");
+  const source = new URL(
+    url.searchParams.get("from") ?? "",
+    window.location.origin,
+  );
+  expect(source.searchParams.get("sort")).toBe("oldest");
+  expect(source.searchParams.get("page")).toBe("2");
+  expect(source.searchParams.get("catalogueReturn")).toBe(
+    "/explore/beers?search=stout",
+  );
+  const rated = screen.getByRole("link", { name: "Explore rated check-ins" });
+  const ratedUrl = new URL(
+    rated.getAttribute("href") ?? "",
+    window.location.origin,
+  );
+  expect(ratedUrl.searchParams.get("rating_min")).toBe("0");
 });

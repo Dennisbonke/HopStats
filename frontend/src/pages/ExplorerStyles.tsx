@@ -1,3 +1,12 @@
+import { DrilldownOrigin } from "../components/Drilldown";
+import { readDrilldown } from "../utils/checkinDrilldown";
+import { cataloguePopulationModified } from "../utils/cataloguePopulation";
+import {
+  discoveryLabels,
+  emptyEntityFilters,
+  readEntityScope,
+  validDiscovery,
+} from "../utils/entityPopulation";
 import { asRecord } from "../utils/unknown";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import {
@@ -83,7 +92,10 @@ function StyleCard({ beer }: { beer: ExploreStyle }) {
     <Link
       className="ui-card ui-card--standard explorer-beer-card"
       to={styleDetailUrl(beer.id, location.search)}
-      state={{ explorerEntryKey: explorerEntryKey(location.key) }}
+      state={{
+        ...asRecord(location.state),
+        explorerEntryKey: explorerEntryKey(location.key),
+      }}
       onClick={() =>
         saveExplorerScroll(
           explorerEntryKey(location.key),
@@ -135,6 +147,8 @@ export default function ExplorerStyles() {
   const page = selectedPage(searchParams.get("page"));
   const urlStateKey = searchParams.toString();
   const filters = readFilters(searchParams);
+  const invalidPeriod = readEntityScope(searchParams) === null;
+  const drilldown = readDrilldown(searchParams, "styles");
   const pendingParams = useRef(searchParams);
   pendingParams.current = searchParams;
   const pageSize = Math.min(
@@ -163,9 +177,12 @@ export default function ExplorerStyles() {
   useEffect(() => setSearchDraft(querySearch), [querySearch]);
 
   useEffect(() => {
+    if (invalidPeriod) return;
+    const controller = new AbortController();
     const generation = ++requestGeneration.current;
     const requestedUrlState = urlStateKey;
     const isCurrentRequest = () =>
+      !controller.signal.aborted &&
       generation === requestGeneration.current &&
       latestUrlState.current === requestedUrlState;
     const params = new URLSearchParams({
@@ -177,7 +194,7 @@ export default function ExplorerStyles() {
     writeFilters(params, readFilters(new URLSearchParams(requestedUrlState)));
     setLoading(true);
     setErrorKey(null);
-    fetchExploreStyles(params)
+    fetchExploreStyles(params, controller.signal)
       .then((result) => {
         if (!isCurrentRequest()) return;
         const normalizedPage =
@@ -196,7 +213,7 @@ export default function ExplorerStyles() {
               nextParams.set("page", String(normalizedPage));
               return nextParams;
             },
-            { replace: true },
+            { replace: true, state: location.state },
           );
           return;
         }
@@ -209,7 +226,10 @@ export default function ExplorerStyles() {
       .finally(() => {
         if (isCurrentRequest()) setLoading(false);
       });
+    return () => controller.abort();
   }, [
+    invalidPeriod,
+    location.state,
     page,
     pageSize,
     querySearch,
@@ -246,8 +266,9 @@ export default function ExplorerStyles() {
     location.state,
     navigationType,
   ]);
-  const currentError = errorKey === urlStateKey;
-  const showLoading = loading || (!currentData && !currentError);
+  const currentError = invalidPeriod || errorKey === urlStateKey;
+  const showLoading =
+    !invalidPeriod && (loading || (!currentData && !currentError));
 
   function updateUrl(search: string, nextSort: ExploreSort, nextPage: number) {
     const params = new URLSearchParams(pendingParams.current);
@@ -258,7 +279,7 @@ export default function ExplorerStyles() {
     if (nextSort !== DEFAULT_SORT) params.set("sort", nextSort);
     if (nextPage > 1) params.set("page", String(nextPage));
     pendingParams.current = params;
-    setSearchParams(params);
+    setSearchParams(params, { state: location.state });
   }
 
   function applyFilters(next: Filters, replace = false) {
@@ -268,11 +289,11 @@ export default function ExplorerStyles() {
     for (const key of FILTER_KEYS) {
       if (replace || filters[key] !== next[key]) merged[key] = next[key];
     }
-    if (sameFilters(latest, merged)) return;
+    if (!invalidPeriod && sameFilters(latest, merged)) return;
     writeFilters(params, merged);
     params.delete("page");
     pendingParams.current = params;
-    setSearchParams(params);
+    setSearchParams(params, { state: location.state });
   }
   function clearFilters() {
     setFilterResetKey((key) => key + 1);
@@ -307,6 +328,17 @@ export default function ExplorerStyles() {
       });
   }
 
+  if (filters.start || filters.end || filters.timezone || filters.discovery) {
+    const discovery = validDiscovery(filters.discovery)
+      ? discoveryLabels[filters.discovery]
+      : discoveryLabels.all;
+    chips.push({
+      key: "reporting-period",
+      label: `${discovery} · ${filters.start || "Any start"}–${filters.end || "Any end"} · ${filters.timezone || "Europe/Amsterdam"}`,
+      remove: () => applyFilters({ ...filters, ...emptyEntityFilters() }),
+    });
+  }
+
   function submitSearch(event: FormEvent) {
     event.preventDefault();
     if (searchDraft.trim() === querySearch.trim()) return;
@@ -318,10 +350,20 @@ export default function ExplorerStyles() {
       className="explorer-catalogue explorer-styles"
       aria-labelledby="explore-styles-title"
     >
+      <DrilldownOrigin
+        drilldown={drilldown}
+        modified={cataloguePopulationModified(
+          "styles",
+          drilldown?.original ?? null,
+          searchParams,
+        )}
+      />
       <div className="section-heading explorer-catalogue-heading">
         <div>
           <h3 id="explore-styles-title">Styles</h3>
-          <p>Styles you have explored, with your personal history.</p>
+          <p>
+            Styles you have explored, with lifetime statistics for each result.
+          </p>
         </div>
         {currentData && !showLoading && !currentError && (
           <span>{currentData.total.toLocaleString()} styles</span>
@@ -427,7 +469,15 @@ export default function ExplorerStyles() {
               Loading styles…
             </div>
           )}
-          {currentError && !showLoading && (
+          {invalidPeriod && (
+            <div className="explorer-state" role="alert">
+              Invalid reporting period filters.{" "}
+              <Button type="button" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </div>
+          )}
+          {currentError && !invalidPeriod && !showLoading && (
             <div className="explorer-state error-state" role="alert">
               <strong>Style catalogue is temporarily unavailable.</strong>
               <p>Check the backend connection and try again.</p>
@@ -485,7 +535,7 @@ export default function ExplorerStyles() {
                       params.delete("search");
                       params.delete("page");
                       setFilterResetKey((key) => key + 1);
-                      setSearchParams(params);
+                      setSearchParams(params, { state: location.state });
                     }}
                   >
                     Clear search and filters
@@ -555,6 +605,7 @@ export default function ExplorerStyles() {
                                 className="content-link explorer-beer-link"
                                 to={styleDetailUrl(beer.id, location.search)}
                                 state={{
+                                  ...asRecord(location.state),
                                   explorerEntryKey: explorerEntryKey(
                                     location.key,
                                   ),

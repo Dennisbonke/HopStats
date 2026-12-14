@@ -10,7 +10,7 @@
 | M11.5.2 — Extended Style Completion | Merged into master |
 | M11.1.1 — Drill-down Infrastructure and Check-in Explorer | Merged in PR #94 |
 | M11.1.2 — Interactive Analytics Charts | Merged in PR #97. Acceptance and deployment are tracked separately |
-| M11.1.3 — Dashboard and Entity-detail Integration | Planned |
+| M11.1.3 — Dashboard, Entity-detail and Analytics Overview Integration | Implemented, pending independent review and acceptance |
 | M11.2 — Entity Comparisons | Planned |
 | M11.3 — Correlation Analysis | Planned |
 | M11.4 — Advanced Filtering | Planned |
@@ -19,7 +19,9 @@
 The [Style Completion foundation and extension](style-completion.md) preceded
 M11.1. See the [Check-in Explorer and drill-down guide](checkin-explorer.md)
 for M11.1.1 and the [interactive chart contract](analytics.md#interactive-chart-selections-m1112)
-for M11.1.2.
+for M11.1.2. The [entity discovery overview](analytics.md#entity-discovery-m1113)
+and [Dashboard and detail integration](checkin-explorer.md#dashboard-and-detail-drill-downs-m1113)
+cover M11.1.3.
 
 See [M10.2](explorer-m10-2.md) and [M10.3](explorer-m10-3.md) for contracts,
 import limitations and remaining manual acceptance. This file records the
@@ -32,6 +34,11 @@ The [post-M11.1.2 maintenance change](post-m11-maintenance.md) covers inventory
 location summaries, import history, link and form consistency, catalogue
 provenance and calendar export freshness. It is a standalone maintenance change
 between M11.1.2 and M11.1.3.
+
+## Backlog after M11
+
+Audit frontend linting best practices after M11 and before M12. PR #99
+establishes the current type-aware ESLint and React Hooks baseline.
 
 ## M12 Settings and Customization backlog
 

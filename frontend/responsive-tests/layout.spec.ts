@@ -1,5 +1,6 @@
 import { test } from "./api-fixtures";
 import { stubPages } from "./landscape-fixtures";
+import { stubStyles } from "./style-fixtures";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 const viewports = [
@@ -266,6 +267,7 @@ test("Analytics stays mounted through rotation and interaction", async ({
   page,
 }) => {
   await stubPages(page);
+  await stubStyles(page);
   // Keep Analytics mounted throughout rotation and interaction.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/analytics");
@@ -273,6 +275,30 @@ test("Analytics stays mounted through rotation and interaction", async ({
     page.getByRole("group", { name: /stacked bar chart/i }),
   ).toBeVisible();
   await expectNoDocumentOverflow(page);
+  const styles = page.getByRole("region", { name: "Styles" });
+  await expect(
+    styles.getByRole("link", { name: "Previously discovered styles" }),
+  ).toBeVisible();
+  const styleRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/explore/styles" &&
+      url.searchParams.get("discovery") === "previous" &&
+      url.searchParams.has("start") &&
+      url.searchParams.has("end")
+    );
+  });
+  await styles
+    .getByRole("link", { name: "Previously discovered styles" })
+    .press("Enter");
+  await styleRequest;
+  await expect(
+    page.getByText("Original selection · Previously discovered styles"),
+  ).toBeVisible();
+  await expectNoDocumentOverflow(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expectNoDocumentOverflow(page);
+  await page.getByRole("link", { name: /Back to Analytics/ }).click();
   await page.getByRole("tab", { name: "Drinking Trends" }).click();
   await expect(
     page.getByRole("table", { name: /Check-ins by Hour of Day/ }),
@@ -566,10 +592,14 @@ test("dashboard text and links meet WCAG AA in light and dark preferences", asyn
       await expect(
         page.getByRole("link", { name: "View all milestones" }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Unique beers", exact: true }),
+      ).toHaveAttribute("href", /^\/explore\/beers\?/);
       await expectContrast([
         ".dashboard-heading .dashboard-eyebrow",
         ".dashboard-heading > p:last-child",
         ".dashboard-metric-card h2",
+        ".dashboard-metric-card h2 .drilldown-link",
         ".dashboard-metric-card p",
         ".dashboard-eyebrow:not(.dashboard-heading .dashboard-eyebrow)",
         ".featured-milestone-topline",

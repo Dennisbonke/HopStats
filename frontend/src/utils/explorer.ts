@@ -1,3 +1,7 @@
+import {
+  safeDrilldownCatalogue,
+  safeDrilldownParent,
+} from "./checkinDrilldown";
 import { asArray, asRecord } from "./unknown";
 
 export function safeImageUrl(value: string | null): string | null {
@@ -46,30 +50,16 @@ export function styleDetailUrl(id: number, search: string): string {
 }
 // Only catalogue URLs may carry the independent new-tab fallback.
 export function safeCatalogueReturn(value: unknown): string | null {
-  if (
-    typeof value !== "string" ||
-    !/^\/explore\/(beers|breweries|checkins|styles(?:\/completion)?)(?:\?|$)/.test(
-      value,
-    ) ||
-    value.length > 8192 ||
-    !value.startsWith("/explore/")
-  )
-    return null;
-  try {
-    const url = new URL(value, window.location.origin);
-    return url.origin === window.location.origin &&
-      !url.hash &&
-      /^\/explore\/(beers|breweries|checkins|styles(?:\/completion)?)$/.test(
-        url.pathname,
-      ) &&
-      !url.searchParams.has("returnTo") &&
-      !url.searchParams.has("catalogueReturn")
-      ? url.pathname + url.search
-      : null;
-  } catch {
-    return null;
-  }
+  return typeof value === "string" ? safeDrilldownCatalogue(value, 8192) : null;
 }
+
+export function uniqueReturnParam(
+  params: URLSearchParams,
+  key: "returnTo" | "catalogueReturn",
+) {
+  return params.getAll(key).length === 1 ? params.get(key) : null;
+}
+
 export function isExplorerDetail(value: string) {
   return /^\/explore\/(beers|breweries|styles)\/[1-9][0-9]*(?:\?|$)/.test(
     value,
@@ -82,8 +72,8 @@ function catalogueDestination(
 ) {
   return (
     safeCatalogueReturn(state?.explorerCatalogueReturn) ??
-    safeCatalogueReturn(params.get("catalogueReturn")) ??
-    safeCatalogueReturn(params.get("returnTo")) ??
+    safeCatalogueReturn(uniqueReturnParam(params, "catalogueReturn")) ??
+    safeCatalogueReturn(uniqueReturnParam(params, "returnTo")) ??
     fallback
   );
 }
@@ -142,14 +132,14 @@ export function detailReturn(
       fallback,
     );
   const catalogue = catalogueDestination(params, state, fallback);
-  const immediate = safeExplorerReturn(params.get("returnTo"), "");
-  if (isExplorerDetail(immediate)) {
+  const immediate = uniqueReturnParam(params, "returnTo");
+  if (immediate && safeDrilldownParent(immediate)) {
     const url = new URL(immediate, window.location.origin);
     url.searchParams.delete("returnTo");
     url.searchParams.delete("catalogueReturn");
     if (
       safeCatalogueReturn(state?.explorerCatalogueReturn) ||
-      safeCatalogueReturn(params.get("catalogueReturn"))
+      safeCatalogueReturn(uniqueReturnParam(params, "catalogueReturn"))
     )
       url.searchParams.set("catalogueReturn", catalogue);
     return url.pathname + (url.searchParams.size ? `?${url.searchParams}` : "");
@@ -184,11 +174,16 @@ export function saveExplorerScroll(
   entryKey: string,
   search: string,
   catalogue = "/explore/beers",
+  alternateUrl?: string,
 ) {
   try {
     sessionStorage.setItem(
       `explorer-entry:${entryKey}`,
-      JSON.stringify({ url: `${catalogue}${search}`, y: window.scrollY }),
+      JSON.stringify({
+        url: `${catalogue}${search}`,
+        alternateUrl,
+        y: window.scrollY,
+      }),
     );
     window.history.replaceState(
       { ...asRecord(window.history.state), hopstatsExplorerSavedKey: entryKey },
@@ -210,7 +205,8 @@ export function readExplorerScroll(
         sessionStorage.getItem(`explorer-entry:${entryKey}`) ?? "null",
       ),
     );
-    return saved?.url === `${catalogue}${search}` &&
+    return (saved?.url === `${catalogue}${search}` ||
+      saved?.alternateUrl === `${catalogue}${search}`) &&
       typeof saved.y === "number" &&
       Number.isFinite(saved.y) &&
       saved.y >= 0

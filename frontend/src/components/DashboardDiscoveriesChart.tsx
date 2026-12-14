@@ -1,3 +1,4 @@
+import { DrilldownLink } from "./Drilldown";
 import { useRef } from "react";
 import {
   Bar,
@@ -107,6 +108,8 @@ export default function DashboardDiscoveriesChart({
   availabilityLoading,
   currentMonth,
   endDate,
+  startDate,
+  timezone,
 }: {
   resource: {
     data: AnalyticsBucket[] | null;
@@ -118,8 +121,14 @@ export default function DashboardDiscoveriesChart({
   availabilityLoading: boolean;
   currentMonth: string;
   endDate: string;
+  startDate: string;
+  timezone: string;
 }) {
   const buckets = resource.data ?? [];
+  const discoveries = buckets.reduce(
+    (total, bucket) => total + bucket.new_discoveries,
+    0,
+  );
   const chartData = buckets.map((bucket) => ({
     ...bucket,
     ...dashboardMonthLabels(bucket.key, currentMonth),
@@ -252,7 +261,19 @@ export default function DashboardDiscoveriesChart({
             </div>
           </div>
           <p className="dashboard-chart-footnote">
-            Discoveries count the first-ever imported check-in for each beer.
+            <DrilldownLink
+              count={discoveries}
+              selection={{
+                source: "dashboard",
+                metric: "discoveries",
+                label: "New beer discoveries · six calendar months",
+                range: "period",
+                scope: { start: startDate, end: endDate, timezone },
+              }}
+            >
+              {countFormatter.format(discoveries)} discoveries
+            </DrilldownLink>
+            {" · "}First-ever imported check-ins for these beers.
           </p>
         </>
       )}

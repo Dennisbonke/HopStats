@@ -1,3 +1,4 @@
+import { DrilldownLink, useDrilldownScroll } from "../components/Drilldown";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CSSProperties,
@@ -43,6 +44,7 @@ import {
   AnalyticsApiError,
   AnalyticsBucket,
   CheckinAnalytics,
+  type EntityDiscoverySummary,
   fetchCheckinAnalytics,
 } from "../api/analytics";
 import { validDay } from "./explorerState";
@@ -955,6 +957,7 @@ export default function Analytics() {
     !needsAllRangeBootstrap &&
     !locationFilters.invalid &&
     !invalidView;
+  useDrilldownScroll(overviewReady);
   const overviewSelection =
     overviewReady && selection && "bucket" in selection
       ? lineData.find((row) => row.key === selection.bucket)
@@ -1280,6 +1283,11 @@ export default function Analytics() {
                   No check-ins to display for this reporting period.
                 </p>
               )}
+            {!loading &&
+              !error &&
+              !popFiltersPending &&
+              data?.buckets.length === 0 &&
+              loadedRequest === request && <OverviewSummary data={data} />}
             {!loading && !error && data && data.buckets.length > 0 && (
               <>
                 <p className="analytics-scope">
@@ -1291,23 +1299,9 @@ export default function Analytics() {
                         ? `${granularity === "day" ? "Daily" : "Weekly"} buckets · ${visibleStart}–${visibleEnd} of ${reportStart}–${reportEnd}`
                         : `Reporting period · ${data.start ?? start}–${data.end ?? end}`}
                 </p>
-                <div
-                  className="analytics-summary"
-                  aria-label="Check-in summary"
-                >
-                  <Metric
-                    label="Total check-ins"
-                    value={data.summary.total_checkins}
-                  />
-                  <Metric
-                    label="New discoveries"
-                    value={data.summary.new_discoveries}
-                  />
-                  <Metric
-                    label="Repeat check-ins"
-                    value={data.summary.repeat_checkins}
-                  />
-                </div>
+                {!popFiltersPending && loadedRequest === request && (
+                  <OverviewSummary data={data} />
+                )}
                 {data.buckets.length === 0 ? (
                   <p className="analytics-state">
                     No check-ins to display for this reporting period.
@@ -1637,11 +1631,93 @@ export default function Analytics() {
   );
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
+function OverviewSummary({ data }: { data: CheckinAnalytics }) {
+  const period = {
+    start: data.start ?? undefined,
+    end: data.end ?? undefined,
+    timezone: data.timezone,
+  };
   return (
-    <Card className="metric-card">
-      <h3>{label}</h3>
-      <strong>{value.toLocaleString()}</strong>
+    <div className="analytics-summary" aria-label="Reporting period summary">
+      <Card as="section" className="metric-card" aria-label="Check-in summary">
+        <h3>Check-in activity</h3>
+        <dl>
+          <div>
+            <dt>Total check-ins</dt>
+            <dd>{data.summary.total_checkins.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>New beer discoveries</dt>
+            <dd>{data.summary.new_discoveries.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Repeat check-ins</dt>
+            <dd>{data.summary.repeat_checkins.toLocaleString()}</dd>
+          </div>
+        </dl>
+      </Card>
+      <EntitySummary
+        destination="breweries"
+        counts={data.breweries}
+        period={period}
+      />
+      <EntitySummary
+        destination="styles"
+        counts={data.styles}
+        period={period}
+      />
+    </div>
+  );
+}
+
+function EntitySummary({
+  destination,
+  counts,
+  period,
+}: {
+  destination: "breweries" | "styles";
+  counts?: EntityDiscoverySummary;
+  period: { start?: string; end?: string; timezone: string };
+}) {
+  const title = destination === "breweries" ? "Breweries" : "Styles";
+  const metrics = [
+    {
+      label: `Distinct ${destination}`,
+      value: counts?.distinct,
+      discovery: "all",
+    },
+    { label: `New ${destination}`, value: counts?.new, discovery: "new" },
+    {
+      label: `Previously discovered ${destination}`,
+      value: counts?.previously_discovered,
+      discovery: "previous",
+    },
+  ] as const;
+  return (
+    <Card as="section" className="metric-card" aria-label={title}>
+      <h3>{title}</h3>
+      <dl>
+        {metrics.map(({ label, value, discovery }) => (
+          <div key={discovery}>
+            <dt>
+              <DrilldownLink
+                count={period.start && period.end ? (value ?? 0) : 0}
+                selection={{
+                  source: "analytics",
+                  destination,
+                  metric: destination,
+                  label,
+                  range: "period",
+                  scope: { ...period, discovery },
+                }}
+              >
+                {label}
+              </DrilldownLink>
+            </dt>
+            <dd>{value?.toLocaleString() ?? "Unavailable"}</dd>
+          </div>
+        ))}
+      </dl>
     </Card>
   );
 }
