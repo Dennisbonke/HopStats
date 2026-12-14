@@ -168,6 +168,18 @@ test("a fresh check-in drilldown document returns to the brewery's filtered Beer
   apiErrors,
 }) => {
   await stubStyles(page);
+  await page.route(
+    (url) =>
+      url.pathname === "/api/v1/explore/filter-options/beers" &&
+      url.search === `?selected_id=${styledBeer.id}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          items: [{ id: styledBeer.id, name: styledBeer.name }],
+          has_more: false,
+        },
+      }),
+  );
   await page.route(/\/api\/v1\/explore\/checkins\?/, (route) => {
     const filters = new URL(route.request().url()).searchParams;
     expect(filters.get("beer_id")).toBe(String(styledBeer.id));
