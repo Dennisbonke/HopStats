@@ -74,14 +74,20 @@ function BeerIdentity({ beer }: { beer: CheckinBeer }) {
   );
 }
 
-function CheckinRow({ item }: { item: PopulationCheckin }) {
+function CheckinRow({
+  item,
+  timezone,
+}: {
+  item: PopulationCheckin;
+  timezone?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <li className="ui-card ui-card--standard checkin-result">
       <BeerIdentity beer={item.beer} />
       <div>
         <time dateTime={item.occurred_at_utc}>
-          {checkinDate(item.occurred_at_utc, true)}
+          {checkinDate(item.occurred_at_utc, true, timezone)}
         </time>
         <div>
           <strong>{personalRating(item.rating)}</strong>
@@ -114,7 +120,13 @@ function CheckinRow({ item }: { item: PopulationCheckin }) {
   );
 }
 
-function Results({ data }: { data: CheckinResults }) {
+function Results({
+  data,
+  timezone,
+}: {
+  data: CheckinResults;
+  timezone?: string;
+}) {
   if (!data.total)
     return (
       <p className="explorer-state" role="status">
@@ -124,7 +136,7 @@ function Results({ data }: { data: CheckinResults }) {
   return data.view === "checkins" ? (
     <ul className="checkin-result-list" aria-label="Matching check-ins">
       {data.items.map((item) => (
-        <CheckinRow key={item.id} item={item} />
+        <CheckinRow key={item.id} item={item} timezone={timezone} />
       ))}
     </ul>
   ) : (
@@ -159,11 +171,11 @@ function Results({ data }: { data: CheckinResults }) {
               </div>
               <div>
                 <dt>First matching check-in</dt>
-                <dd>{checkinDate(beer.first_checked_in_at, true)}</dd>
+                <dd>{checkinDate(beer.first_checked_in_at, true, timezone)}</dd>
               </div>
               <div>
                 <dt>Last matching check-in</dt>
-                <dd>{checkinDate(beer.last_checked_in_at, true)}</dd>
+                <dd>{checkinDate(beer.last_checked_in_at, true, timezone)}</dd>
               </div>
             </dl>
           </li>
@@ -476,7 +488,7 @@ export default function ExplorerCheckins() {
       ) : (
         <>
           <BasicSummary summary={data.summary} />
-          <Results data={data} />
+          <Results data={data} timezone={scope.timezone} />
           {data.total_pages > 1 && (
             <nav
               className="pagination explorer-pagination"

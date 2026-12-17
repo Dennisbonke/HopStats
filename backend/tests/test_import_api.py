@@ -69,7 +69,7 @@ def test_upload_size_limit_is_enforced(client, monkeypatch):
 @pytest.mark.parametrize(
     ("exported_at", "timezone", "message"),
     [
-        ("2026-02-29T12:00", "UTC", "day is out of range"),
+        ("2026-02-29T12:00", "UTC", "valid ISO-8601"),
         ("2026-09-30", "UTC", "valid ISO-8601"),
         ("2026-09-30T12:00+01:99", "", "valid ISO-8601"),
         ("2026-09-30T12:00", "", "timezone"),

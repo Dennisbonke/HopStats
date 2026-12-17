@@ -33,6 +33,7 @@ import {
 } from "./utils/checkinDrilldown";
 import {
   CHECKIN_EXPLORER_PATH,
+  checkinDate,
   detailBackState,
   detailReturn,
 } from "./utils/explorer";
@@ -170,6 +171,70 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+test.each([
+  [undefined, "Europe/Amsterdam", "2026-07-12", "6", "0"],
+  ["UTC", "UTC", "2026-07-11", "5", "22"],
+  ["America/New_York", "America/New_York", "2026-07-11", "5", "18"],
+])(
+  "uses the reporting timezone %s for rows and scoped beer timestamps",
+  async (timezone, displayZone, day, weekday, hour) => {
+    const first = "2026-07-11T22:15:00+00:00";
+    const last = "2026-07-11T22:45:00+00:00";
+    const format = new Intl.DateTimeFormat(undefined, {
+      timeZone: displayZone,
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    const filters = new URLSearchParams({
+      start: day,
+      end: day,
+      weekday,
+      hour,
+    });
+    if (timezone) filters.set("timezone", timezone);
+    stubResults((query) => {
+      for (const [key, value] of filters) expect(query.get(key)).toBe(value);
+      expect(query.get("timezone")).toBe(timezone ?? null);
+      const results = checkinResults(query);
+      return Response.json({
+        ...results,
+        items:
+          results.view === "checkins"
+            ? [{ ...checkinRecords[0], occurred_at_utc: first }]
+            : [
+                {
+                  ...results.items[0],
+                  first_checked_in_at: first,
+                  last_checked_in_at: last,
+                },
+              ],
+      });
+    });
+    show(`${base}?${filters}`);
+    expect(
+      screen.getByText(`Reporting timezone · ${displayZone}.`, {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(format.format(new Date(first)), {
+        selector: "time",
+      }),
+    ).toHaveAttribute("datetime", first);
+    if (!timezone)
+      expect(checkinDate(first, true)).toBe(format.format(new Date(first)));
+    fireEvent.click(screen.getByRole("link", { name: "Matching beers" }));
+    expect(
+      await screen.findByText(format.format(new Date(first)), {
+        selector: "dd",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(format.format(new Date(last)), { selector: "dd" }),
+    ).toBeInTheDocument();
+  },
+);
 
 test("serializes exact cumulative drill-down boundaries with an independent representation and safe return", () => {
   const url = new URL(drilldownLink(selection), "http://localhost");

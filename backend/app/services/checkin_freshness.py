@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from ..local_calendar import local_utc_candidates
 from ..models import Checkin, ImportRun
 from ..schemas.analytics import CheckinExportFreshness
 
@@ -18,16 +19,15 @@ def parse_export_time(value: str, timezone_name: str | None) -> datetime:
         raise ValueError("Enter a valid ISO-8601 export date and time.")
     try:
         timestamp = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError("Enter a valid ISO-8601 export date and time.") from exc
+    try:
         if timestamp.tzinfo is not None:
             return timestamp.astimezone(UTC)
         zone = ZoneInfo(timezone_name) if timezone_name else None
         if zone is None:
             raise ValueError("Supply a timezone or an explicit offset for the export time.")
-        candidates = set()
-        for fold in (0, 1):
-            utc = timestamp.replace(tzinfo=zone, fold=fold).astimezone(UTC)
-            if utc.astimezone(zone).replace(tzinfo=None) == timestamp:
-                candidates.add(utc)
+        candidates = local_utc_candidates(timestamp, zone)
     except ZoneInfoNotFoundError as exc:
         raise ValueError("Supply a valid IANA timezone for the export time.") from exc
     except OverflowError as exc:

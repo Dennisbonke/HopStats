@@ -1,4 +1,4 @@
-import { CHECKIN_EXPLORER_PATH } from "./explorer";
+import { CHECKIN_EXPLORER_PATH, DEFAULT_REPORTING_TIMEZONE } from "./explorer";
 import { validDay, validThreshold } from "../pages/explorerState";
 
 export const scopeLabels = {
@@ -165,6 +165,16 @@ export function scopeParams(scope: CheckinScope) {
 const MAX_ORIGINAL_LENGTH = 4500;
 const maxEntityId = "9223372036854775807";
 
+function canonicalTimezone(timezone = DEFAULT_REPORTING_TIMEZONE) {
+  try {
+    return new Intl.DateTimeFormat("en", {
+      timeZone: timezone,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
 export function validCheckinEntityId(id: string) {
   return (
     /^[1-9][0-9]{0,18}$/.test(id) &&
@@ -197,22 +207,17 @@ function normalizedScope(scope: CheckinScope) {
     ((scope.start || scope.end) && (scope.start_at || scope.end_before))
   )
     return null;
-  try {
-    const zone = new Intl.DateTimeFormat("en", {
-      timeZone: scope.timezone ?? "Europe/Amsterdam",
-    }).resolvedOptions().timeZone;
-    if (
-      (scope.start ||
-        scope.end ||
-        scope.weekday !== undefined ||
-        scope.hour !== undefined) &&
-      zone !== "Europe/Amsterdam"
-    )
-      values.set("timezone", zone);
-    else values.delete("timezone");
-  } catch {
-    return null;
-  }
+  const zone = canonicalTimezone(scope.timezone);
+  if (!zone) return null;
+  if (
+    (scope.start ||
+      scope.end ||
+      scope.weekday !== undefined ||
+      scope.hour !== undefined) &&
+    zone !== DEFAULT_REPORTING_TIMEZONE
+  )
+    values.set("timezone", zone);
+  else values.delete("timezone");
   for (const key of ["start_at", "end_before"] as const) {
     const value = scope[key];
     if (!value) continue;
@@ -428,6 +433,8 @@ export function readCheckinUrl(params: URLSearchParams) {
     error = "The check-in filter URL is too long.";
   else if ([...params.keys()].some((key) => !checkinKeys.has(key)))
     error = "The URL contains an unknown check-in filter.";
+  else if (scope.timezone && !canonicalTimezone(scope.timezone))
+    error = "Use an IANA timezone supported by your browser.";
   for (const key of resultKeys) {
     if (params.getAll(key).length > 1)
       error = "Use one value per check-in filter.";

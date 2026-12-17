@@ -10,6 +10,7 @@ import {
   localHourRange,
   weekdayNames,
 } from "../utils/checkinDrilldown";
+import { DEFAULT_REPORTING_TIMEZONE } from "../utils/explorer";
 
 import type { OptionDimension } from "./useCheckinEntityLabels";
 type Change = <K extends keyof CheckinScope>(
@@ -331,8 +332,8 @@ export default function CheckinExplorerFilters({
         ))}
       </div>
       <p className="checkin-secondary">
-        Dates include the full calendar day in{" "}
-        {draft.timezone ?? "Europe/Amsterdam"}.
+        Reporting timezone · {scope.timezone ?? DEFAULT_REPORTING_TIMEZONE}.
+        Timestamps, calendar dates, weekdays, and hours use this timezone.
       </p>
       <details
         className="checkin-more-filters"

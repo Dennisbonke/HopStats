@@ -125,6 +125,7 @@ class UntappdCheckinsCsvImporter:
                     row_number,
                     "timezone_offset",
                     default_timezone,
+                    aware_field="created_at_iso",
                 )
                 abv = decimal_value(row, "beer_abv", row_number, 5, 2)
                 ibu = decimal_value(row, "beer_ibu", row_number, 6, 2)
