@@ -10,6 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..local_calendar import local_utc_candidates
 from ..schemas.imports import ValidationIssue
 from .base import ImportValidationError
 
@@ -153,22 +154,34 @@ def provisional_identity(
     )
 
 
+def parse_iso_timestamp(raw: str, field: str, row_number: int) -> datetime:
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ImportValidationError(
+            f"row {row_number}: {field} must be an ISO-8601 timestamp",
+            (ValidationIssue(row_number, field, "invalid timestamp"),),
+        ) from exc
+
+
 def iso_timestamp(
     row: dict[str, str],
     field: str,
     row_number: int,
     offset_field: str | None = None,
     default_timezone: str = "UTC",
+    aware_field: str | None = None,
 ) -> tuple[datetime, int]:
-    raw = required_value(row, field, row_number)
-    parsed = raw.replace("Z", "+00:00")
-    try:
-        timestamp = datetime.fromisoformat(parsed)
-    except ValueError as exc:
-        raise ImportValidationError(
-            f"row {row_number}: {field} must be an ISO-8601 timestamp",
-            (ValidationIssue(row_number, field, "invalid timestamp"),),
-        ) from exc
+    timestamp = parse_iso_timestamp(required_value(row, field, row_number), field, row_number)
+    if timestamp.tzinfo is None and aware_field is not None:
+        aware_value = value(row, aware_field)
+        if aware_value is not None:
+            timestamp = parse_iso_timestamp(aware_value, aware_field, row_number)
+            if timestamp.tzinfo is None:
+                raise ImportValidationError(
+                    f"row {row_number}: {aware_field} must include a UTC offset",
+                    (ValidationIssue(row_number, aware_field, "timestamp offset is required"),),
+                )
 
     explicit_offset = parse_offset(
         value(row, offset_field) if offset_field else None, row_number, offset_field
@@ -178,12 +191,21 @@ def iso_timestamp(
             timestamp = timestamp.replace(tzinfo=timezone(timedelta(minutes=explicit_offset)))
         else:
             try:
-                timestamp = timestamp.replace(tzinfo=ZoneInfo(default_timezone))
-            except ZoneInfoNotFoundError as exc:
+                zone = ZoneInfo(default_timezone)
+            except (ValueError, ZoneInfoNotFoundError) as exc:
                 raise ImportValidationError(
                     f"row {row_number}: configured default timezone is invalid",
                     (ValidationIssue(row_number, field, "invalid default timezone"),),
                 ) from exc
+            candidates = local_utc_candidates(timestamp, zone)
+            if len(candidates) != 1:
+                issue = "ambiguous local time" if candidates else "nonexistent local time"
+                raise ImportValidationError(
+                    f"row {row_number}: {field} has {issue} in {zone.key}; "
+                    "supply an explicit UTC offset",
+                    (ValidationIssue(row_number, field, issue),),
+                )
+            timestamp = candidates.pop().astimezone(zone)
     actual_offset = timestamp.utcoffset()
     if actual_offset is None:
         raise ImportValidationError(f"row {row_number}: {field} has an invalid timezone")
@@ -195,12 +217,16 @@ def parse_offset(raw: str | None, row_number: int, field: str | None) -> int | N
     if not raw:
         return None
     try:
-        if re.fullmatch(r"[+-]?\d+", raw):
-            return int(raw)
-        match = re.fullmatch(r"([+-])(\d{2}):?(\d{2})", raw)
+        match = re.fullmatch(r"([+-])([0-9]{2}):([0-9]{2})", raw)
         if match:
-            minutes = int(match.group(2)) * 60 + int(match.group(3))
-            return minutes if match.group(1) == "+" else -minutes
+            hours, minutes = int(match.group(2)), int(match.group(3))
+            if hours < 24 and minutes < 60:
+                total = hours * 60 + minutes
+                return total if match.group(1) == "+" else -total
+        elif re.fullmatch(r"[+-]?\d+", raw):
+            minutes = int(raw)
+            if -1440 < minutes < 1440:
+                return minutes
     except ValueError:
         pass
     raise ImportValidationError(

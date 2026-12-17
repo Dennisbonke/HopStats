@@ -14,8 +14,8 @@ file.
   `brewery_name`, and `quantity`.
 
 The parser uses UTF-8 CSV rules, including quoted multiline comments. Check-in
-timestamps must include an offset (or have a valid `timezone_offset` column),
-are stored in UTC, and retain the original offset in minutes. Ratings are
+timestamps are stored in UTC and retain the original offset in minutes. See
+[timestamp interpretation](#timestamp-interpretation) for how offsets are chosen. Ratings are
 decimal values and missing ratings remain NULL. Stash date sentinels such as
 `0000-00-00` become NULL while `2100-01-01` remains a date and is marked
 suspicious.
@@ -211,14 +211,55 @@ source layout. JSON check-ins and generic inventory CSV are future adapters and
 are intentionally not implemented until representative samples and semantics
 are available.
 
+## Timestamp interpretation
+
+Some Untappd check-in exports omit timezone data. An offset embedded in
+`created_at` determines the instant and original offset. When `created_at` is
+naive and the export supplies `created_at_iso`, that field must include an
+explicit offset and determines the instant. These exports can pair a timestamp
+ending in `+02:00` with a separate value of `2` in hours. Without an explicit
+timestamp offset, HopStats accepts `timezone_offset` in integer minutes or signed `HH:MM`,
+with magnitude below 24 hours and a minute component from 00 to 59. An invalid
+column value produces a row and field error. With neither offset available,
+HopStats uses `HOPSTATS_IMPORT_DEFAULT_TIMEZONE` (UTC by default). Repeated and
+skipped local times in the fallback timezone require an explicit offset.
+
+### Repairing confirmed timestamp discrepancies
+
+1. Make a consistent SQLite backup. Compare the affected account's Untappd
+   check-ins with a trusted offset-aware export by exact external ID
+   (`checkins.external_id` and CSV `checkin_id`). Compare both
+   `occurred_at_utc` and `original_offset_minutes` with the instant and offset
+   encoded in `created_at`. Record mismatches separately from IDs with no
+   source match. A stale export can also differ after an Untappd edit, so
+   confirm the intended timestamp before selecting a row for repair.
+   The import audit's SHA-256 can identify the exact file uploaded in a run
+   when that file is still available.
+2. Keep the complete trusted source rows for confirmed IDs, including the
+   original `checkin_id` and explicit timestamp offset in `created_at` or
+   `created_at_iso`. Test the filtered CSV
+   on the backup first. The upsert matches on account, source system and
+   external ID, preserves the internal ID, and updates other supplied check-in
+   fields too. Compare those fields with the backup before using the CSV in
+   production. A repair of existing rows should report zero inserts and the
+   expected number of updates. A second identical upload should report zero
+   updates and mark all supplied rows unchanged.
+3. Check Explorer's UTC timestamps and original IDs. Check that the calendar
+   dates, weekdays, hours and first/last timestamps are correct in the reporting
+   timezone. Compare analytics buckets, discovery order, and any affected
+   date-based milestone progress. These metrics read the check-in timestamps
+   when queried. Import-run snapshots are recorded for the new run.
+
+A uniform timestamp shift is unsafe. In particular, minute-sized stored
+offsets can be a clue when an export pairs whole-hour values with offset-aware
+timestamps. Verify the source instant and each stored row individually.
+
 ## Limitations
 
-Imports require an authenticated HopStats session and CSRF header. Provision an account with the interactive CLI
-described in [authentication.md](authentication.md). Untappd check-in exports commonly omit
-timezone data; naive `created_at` values use `HOPSTATS_IMPORT_DEFAULT_TIMEZONE` (UTC by default). An explicit
-timestamp offset or `timezone_offset` column still takes precedence. Do not upload personal exports to issue
-trackers or commit them to the repository. There is no fuzzy matching, manual matching UI,
-background worker, or JSON support.
+Imports require an authenticated HopStats session and CSRF header. Provision an
+account with the interactive CLI described in [authentication.md](authentication.md).
+Keep personal exports out of issue trackers and the repository. There is no
+fuzzy matching, manual matching UI, background worker, or JSON support.
 
 Import serialization uses process-local locks. The supported deployment is one
 Uvicorn process with one worker, as used by the Dockerfile and Compose setup;

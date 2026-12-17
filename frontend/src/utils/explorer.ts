@@ -220,9 +220,15 @@ export function readExplorerScroll(
     return null;
   }
 }
-export function checkinDate(value: string, time = false) {
+export const DEFAULT_REPORTING_TIMEZONE = "Europe/Amsterdam";
+
+export function checkinDate(
+  value: string,
+  time = false,
+  timezone = DEFAULT_REPORTING_TIMEZONE,
+) {
   return new Date(value).toLocaleString(undefined, {
-    timeZone: "Europe/Amsterdam",
+    timeZone: timezone,
     dateStyle: "medium",
     ...(time ? { timeStyle: "short" as const } : {}),
   });

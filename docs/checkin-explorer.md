@@ -49,7 +49,9 @@ starts at midnight of the start day and ends just before midnight after the end
 day. This handles 23- and 25-hour days and includes single-day selections.
 Exact timestamps and calendar bounds are mutually exclusive. Either can be
 combined with recurring filters. The server uses the same IANA timezone
-conversion as Analytics, even when no date bound is supplied. Both occurrences
+conversion as Analytics, even when no date bound is supplied. The reporting
+timezone also controls individual check-in timestamps and each matching beer's
+first and last check-in fields. Both occurrences
 of an autumn clock hour match that local hour. A skipped spring clock hour has
 no events on the transition day. Each recurrence includes the start of its
 hour through just before the next hour. Both parameters accept one or two ASCII

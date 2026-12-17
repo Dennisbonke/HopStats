@@ -3,6 +3,7 @@ from io import BytesIO, StringIO
 
 import pytest
 
+from backend.app.config import get_settings
 from backend.app.importers.base import ImportValidationError, UnsupportedSchemaError
 from backend.app.importers.registry import select_importer
 from backend.app.importers.untappd_checkins_csv import UntappdCheckinsCsvImporter
@@ -67,6 +68,101 @@ def test_checkin_parser_accepts_native_naive_untappd_timestamp_as_utc():
     record = UntappdCheckinsCsvImporter().parse(BytesIO(output.getvalue().encode())).records[0]
     assert record.occurred_at_utc.isoformat() == "2018-06-23T22:39:46"
     assert record.original_offset_minutes == 0
+
+
+def timestamp_csv(created_at, timezone_offset="", created_at_iso=""):
+    return BytesIO(
+        (
+            "checkin_id,bid,brewery_id,beer_name,brewery_name,created_at,timezone_offset,"
+            "created_at_iso\n"
+            f"check-1,beer-1,brew-1,Beer,Brewery,{created_at},{timezone_offset},{created_at_iso}\n"
+        ).encode()
+    )
+
+
+@pytest.mark.parametrize(
+    "offset",
+    ["+01:60", "-00:60", "+24:00", "-24:00", "1440", "-1440", "+1:00", "UTC"],
+)
+def test_invalid_offset_is_a_field_error_even_with_an_aware_timestamp(offset):
+    with pytest.raises(ImportValidationError) as error:
+        UntappdCheckinsCsvImporter().parse(timestamp_csv("2026-07-12T12:00:00+02:00", offset))
+    (issue,) = error.value.issues
+    assert (issue.row_number, issue.field, issue.reason) == (
+        2,
+        "timezone_offset",
+        "invalid timezone offset",
+    )
+
+
+@pytest.mark.parametrize(
+    "created_at, offset, utc, minutes",
+    [
+        ("2026-07-12T00:15:00+02:00", "2", "2026-07-11T22:15:00", 120),
+        ("2026-01-12T00:15:00+01:00", "1", "2026-01-11T23:15:00", 60),
+        ("2026-07-12T00:15:00", "+05:45", "2026-07-11T18:30:00", 345),
+        ("2026-07-12T00:15:00", "-420", "2026-07-12T07:15:00", -420),
+        ("2026-07-12T00:15:00", "+1439", "2026-07-11T00:16:00", 1439),
+        ("2026-07-12T00:15:00", "-23:59", "2026-07-13T00:14:00", -1439),
+        ("2026-07-12T00:15:00", "", "2026-07-11T22:15:00", 120),
+        ("2026-01-12T00:15:00", "", "2026-01-11T23:15:00", 60),
+        ("2026-10-25T02:30:00+02:00", "", "2026-10-25T00:30:00", 120),
+        ("2026-10-25T02:30:00", "60", "2026-10-25T01:30:00", 60),
+        ("2026-03-29T02:30:00+01:00", "", "2026-03-29T01:30:00", 60),
+    ],
+)
+def test_checkin_offset_precedence_and_utc_normalization(
+    monkeypatch, created_at, offset, utc, minutes
+):
+    monkeypatch.setattr(get_settings(), "import_default_timezone", "Europe/Amsterdam")
+    parsed = UntappdCheckinsCsvImporter().parse(timestamp_csv(created_at, offset))
+    record = parsed.records[0]
+    assert record.occurred_at_utc.isoformat() == utc
+    assert record.original_offset_minutes == minutes
+
+
+@pytest.mark.parametrize(
+    "created_at, created_at_iso, raw_offset, utc, minutes",
+    [
+        ("2026-07-12 00:15:00", "2026-07-12T00:15:00+02:00", "2", "2026-07-11T22:15:00", 120),
+        ("2026-01-12 00:15:00", "2026-01-12T00:15:00+01:00", "1", "2026-01-11T23:15:00", 60),
+        ("2026-07-12T00:15:00Z", "2026-07-12T00:15:00+02:00", "2", "2026-07-12T00:15:00", 0),
+    ],
+)
+def test_checkin_import_prefers_an_explicit_timestamp_offset(
+    created_at, created_at_iso, raw_offset, utc, minutes
+):
+    parsed = UntappdCheckinsCsvImporter().parse(
+        timestamp_csv(created_at, raw_offset, created_at_iso)
+    )
+    record = parsed.records[0]
+    assert record.occurred_at_utc.isoformat() == utc
+    assert record.original_offset_minutes == minutes
+
+
+@pytest.mark.parametrize("created_at_iso", ["bad", "2026-07-12T00:15:00"])
+def test_checkin_import_validates_the_supplemental_iso_timestamp(created_at_iso):
+    with pytest.raises(ImportValidationError) as error:
+        UntappdCheckinsCsvImporter().parse(
+            timestamp_csv("2026-07-12 00:15:00", "2", created_at_iso)
+        )
+    (issue,) = error.value.issues
+    assert (issue.row_number, issue.field) == (2, "created_at_iso")
+
+
+@pytest.mark.parametrize(
+    "created_at, message",
+    [
+        ("2026-03-29T02:30:00", "nonexistent local time"),
+        ("2026-10-25T02:30:00", "ambiguous local time"),
+    ],
+)
+def test_iana_fallback_requires_an_offset_at_dst_transitions(monkeypatch, created_at, message):
+    monkeypatch.setattr(get_settings(), "import_default_timezone", "Europe/Amsterdam")
+    with pytest.raises(ImportValidationError) as error:
+        UntappdCheckinsCsvImporter().parse(timestamp_csv(created_at))
+    (issue,) = error.value.issues
+    assert (issue.row_number, issue.field, issue.reason) == (2, "created_at", message)
 
 
 def checkin_coordinate_csv(latitude: str = "", longitude: str = "") -> bytes:
