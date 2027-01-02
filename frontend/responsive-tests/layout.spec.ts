@@ -125,6 +125,7 @@ for (const [group, indexes] of [
     }
     await loginPage.close();
 
+    await page.clock.setFixedTime(new Date("2026-12-13T12:00:00Z"));
     await stubPages(page);
 
     for (const [width, height] of testedViewports) {
@@ -266,6 +267,7 @@ for (const [group, indexes] of [
 test("Analytics stays mounted through rotation and interaction", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date("2026-12-13T12:00:00Z"));
   await stubPages(page);
   await stubStyles(page);
   // Keep Analytics mounted throughout rotation and interaction.

@@ -163,6 +163,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   if (originalClipboardDescriptor) {
     Object.defineProperty(navigator, "clipboard", originalClipboardDescriptor);
     originalClipboardDescriptor = undefined;
@@ -1739,6 +1740,7 @@ test("Back and Forward restore reporting periods and explicit calendar years tog
 });
 
 test("all time uses M7 bounds but requests only the selected calendar-year intersection", async () => {
+  vi.setSystemTime(new Date("2026-12-13T12:00:00Z"));
   let historyBoundsRequests = 0;
   vi.stubGlobal(
     "fetch",
