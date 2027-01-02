@@ -14,6 +14,12 @@ export type AnalyticsBucket = {
   cumulative_discoveries: number;
 };
 
+export type EntityDiscoverySummary = {
+  distinct: number;
+  new: number;
+  previously_discovered: number;
+};
+
 export type CheckinAnalytics = {
   start: string | null;
   end: string | null;
@@ -28,6 +34,8 @@ export type CheckinAnalytics = {
   cumulative_baseline_checkins: number;
   cumulative_baseline_discoveries: number;
   buckets: AnalyticsBucket[];
+  breweries?: EntityDiscoverySummary;
+  styles?: EntityDiscoverySummary;
 };
 
 type DrinkingTrendCounts = {

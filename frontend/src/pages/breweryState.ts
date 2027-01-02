@@ -1,4 +1,9 @@
 import {
+  emptyEntityFilters,
+  entityScopeKeys,
+  readEntityScope,
+} from "../utils/entityPopulation";
+import {
   readFilters as readBeerFilters,
   validThreshold,
 } from "./explorerState";
@@ -25,6 +30,7 @@ export const selectedSort = (value: string | null): ExploreSort =>
     ? (value as ExploreSort)
     : DEFAULT_SORT;
 export const emptyFilters = () => ({
+  ...emptyEntityFilters(),
   country: [] as string[],
   unknown_country: "",
   min_unique_beers: "",
@@ -40,7 +46,7 @@ export type Filters = ReturnType<typeof emptyFilters>;
 export const FILTER_KEYS = Object.keys(emptyFilters()) as (keyof Filters)[];
 export function readFilters(params: URLSearchParams): Filters {
   const base = readBeerFilters(params);
-  const result = emptyFilters();
+  const result = { ...emptyFilters(), ...readEntityScope(params) };
   for (const key of [
     "rating_min",
     "rating_max",
@@ -76,13 +82,18 @@ export function sameFilters(a: Filters, b: Filters) {
     key === "country"
       ? a.country.length === b.country.length &&
         a.country.every((v) => b.country.includes(v))
-      : key.includes("tried") || !a[key] || !b[key] || key === "unknown_country"
+      : key.includes("tried") ||
+          !a[key] ||
+          !b[key] ||
+          key === "unknown_country" ||
+          entityScopeKeys.some((name) => name === key)
         ? a[key] === b[key]
         : Number(a[key]) === Number(b[key]),
   );
 }
 export function activeGroups(f: Filters) {
   return [
+    f.start || f.end || f.discovery || f.timezone,
     f.country.length || f.unknown_country,
     f.min_unique_beers || f.min_checkins,
     f.rating_min || f.rating_max,

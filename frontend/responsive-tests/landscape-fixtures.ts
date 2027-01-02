@@ -46,6 +46,8 @@ export async function stubPages(page: Page, populated = false) {
           repeat_checkins: 1,
           distinct_beers: 1,
         },
+        breweries: { distinct: 1, new: 0, previously_discovered: 1 },
+        styles: { distinct: 1, new: 0, previously_discovered: 1 },
         cumulative_baseline_checkins: 0,
         cumulative_baseline_discoveries: 0,
         buckets: [
